@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Treino Método R</title>
+<meta name="theme-color" content="#0b1f3a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">R</span><div><strong>Treino Método R</strong><small id="roleLabel">Acesso</small></div></div>
+  <div class="top-actions">
+    <button id="notifBtn" class="btn ghost small hidden" aria-label="Avisos">🔔</button>
+    <button id="installBtn" class="btn ghost small">📲 Tela inicial</button>
+    <button id="logoutBtn" class="btn ghost small hidden">Sair</button>
+  </div>
+</header>
+
+<main id="app">
+  <!-- LOGIN: convite abre direto; código e treinador ficam discretos -->
+  <section id="loginView" class="card narrow login-card">
+    <h1>Seu treino</h1>
+    <p class="muted">Abriu pelo link que o Ruan te enviou? Você já entra direto, sem digitar nada.</p>
+    <p id="loginMsg" class="msg" role="status" aria-live="polite"></p>
+    <details class="more" id="codeDetails">
+      <summary>Entrar com código</summary>
+      <label>Código de acesso
+        <input id="studentCode" placeholder="Ex.: XW8H4U" autocomplete="one-time-code" style="text-transform:uppercase">
+      </label>
+      <button id="studentLoginBtn" class="btn primary big">Entrar no meu treino</button>
+    </details>
+    <details class="more" id="trainerDetails">
+      <summary>Sou o treinador</summary>
+      <label>E-mail <input id="trainerEmail" type="email" placeholder="voce@email.com"></label>
+      <label>Senha <input id="trainerPass" type="password" placeholder="••••••••"></label>
+      <button id="trainerLoginBtn" class="btn primary big">Entrar como treinador</button>
+      <button id="demoBtn" class="btn ghost big">Demonstração local</button>
+    </details>
+  </section>
+
+  <!-- APP -->
+  <section id="mainView" class="hidden">
+    <div id="dueBanner" class="banner hidden"></div>
+    <nav class="tabs" id="tabs"></nav>
+    <div id="tabContent"></div>
+  </section>
+</main>
+
+<div id="notifPanel" class="notif-panel hidden" role="dialog" aria-label="Avisos"></div>
+<div id="timerBar" class="timer-overlay hidden" role="dialog" aria-label="Cronômetro de descanso">
+  <div class="timer-card">
+    <div class="timer-label" id="timerLabel">⏱ Descanso</div>
+    <div class="timer-big" id="timerText">0:00</div>
+    <div class="timer-progress"><span id="timerProgress"></span></div>
+    <div class="timer-actions"><button id="timerPlus" class="btn">+15s</button><button id="timerStop" class="btn primary">Pular</button></div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js"></script>
+</body>
+</html>
