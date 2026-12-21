@@ -628,6 +628,13 @@ table{display:block;overflow-x:auto;max-width:100%}
 .ex-week-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .ex-week-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
 .ex-week-grid .kpi{padding:10px}.ex-week-grid .kpi b{font-size:1.15rem}
+
+/* Limpeza: semana do treinador só com arrastar + menu (sem nome duplicado) */
+.week-row.is-trainer{grid-template-columns:52px auto 1fr}
+.week-row.is-trainer .week-select{width:100%}
+.week-row.is-trainer .week-note-edit{grid-column:2/4}
+@media(max-width:700px){.week-row.is-trainer{grid-template-columns:42px auto 1fr}}
+
 </style>
 </head>
 <body>
@@ -850,6 +857,10 @@ function fmtDuration(sec){
 function prescriptionText(e){
   if(isTimed(e)) return ((+e.sets||1)>1?(+e.sets)+" × ":"")+"⏱️ "+fmtDuration(durationOf(e));
   return e.sets+" séries · "+e.reps+" reps";
+}
+/* Meta do card: sem repetir o nº de séries/blocos (ele vive no controle +/🗑️). */
+function prescriptionMetaText(e){
+  return isTimed(e)?"":" · "+e.reps+" reps";
 }
 function parseDurationMinutes(raw, fallback){
   const s=String(raw??"").trim().toLowerCase().replace(",",".");
@@ -3129,7 +3140,7 @@ function toggleNotifPanel(force){
     <span class="notif-head-actions">${alerts.length?'<button class="btn small ghost danger" id="notifClearAll">Limpar todas</button>':""}
     <button class="btn small ghost" id="notifClose" aria-label="Fechar avisos">✕</button></span></div>
     ${alerts.length?alerts.map((a,i)=>`<div class="notif-row"><button class="btn notif-item" data-alert="${i}">${a.icon} ${esc(a.text)}</button><button class="btn small ghost danger notif-delete" data-delete-alert="${i}" aria-label="Excluir aviso: ${esc(a.text)}" title="Excluir aviso">🗑️</button></div>`).join("")
-      :'<p class="muted">Nenhum aviso agora.</p>'}
+      :'<p class="muted">Sem avisos.</p>'}
     ${perm==="default"?'<button class="btn primary" id="notifPerm">Ativar notificações do aparelho</button>':""}
     ${perm==="denied"?'<p class="muted">Notificações do aparelho bloqueadas no navegador; os avisos continuam aqui dentro do app.</p>':""}
     ${perm==="granted"?'<p class="muted">Notificações do aparelho ativadas (com o app aberto ou em segundo plano).</p>':""}`;
@@ -3387,7 +3398,7 @@ function photosCardHtml(st){
       <p class="muted">Toque em duas fotos abaixo para comparar.</p>`
       :photos.length===1?`<div class="compare-grid single">${fig(a,"Foto")}</div>
       <p class="muted">Adicione outra foto para comparar o antes/depois.</p>`
-      :'<p class="muted">Nenhuma foto ainda. Adicione a primeira 👇</p>'}
+      :'<p class="muted">Sem foto ainda 👇</p>'}
     <div class="row photo-add">
       <label>Data da foto (edite se for antiga)<input data-photo-date type="date" value="${todayISO()}"></label>
       <label class="btn primary photo-gallery-btn">📱 Adicionar foto da galeria<input data-photo-file type="file" accept="image/*" class="photo-file-input" aria-label="Adicionar foto de evolução da galeria"></label>
@@ -4093,7 +4104,7 @@ function viewAlunos(){
   return `<div class="card"><h2>Alunos</h2>
   <p class="muted summary-line">${trainedToday.size} treinaram hoje${dueSoon.length?` · ${dueSoon.length} vencem em até 7 dias`:""}</p>
   <input id="searchStudent" placeholder="Buscar aluno pelo nome" aria-label="Buscar aluno pelo nome">
-  <div id="studentList">${DB.students.map(x=>studentRow(x)).join("")||'<p class="muted">Nenhum aluno ainda. Adicione em “＋ Novo aluno” abaixo.</p>'}</div></div>
+  <div id="studentList">${DB.students.map(x=>studentRow(x)).join("")||'<p class="muted">Nenhum aluno ainda.</p>'}</div></div>
   ${alunosAtencaoHtml()}
   <details class="card section"><summary>＋ Novo aluno</summary>
     <label>Nome <input id="newName"></label>
@@ -4257,7 +4268,7 @@ function bibliotecaFiltrada(){
 }
 function bibliotecaListaHtml(){
   const list=bibliotecaFiltrada();
-  if(!list.length) return `<p class="muted">${videoLibrary().length?"Nenhum exercício encontrado nessa busca.":"Biblioteca vazia ainda. Cadastre o primeiro exercício acima — ou cole um link num exercício de um aluno e aceite salvar na biblioteca."}</p>`;
+  if(!list.length) return `<p class="muted">${videoLibrary().length?"Nada encontrado.":"Biblioteca vazia."}</p>`;
   let html="", grupoAtual=null;
   list.forEach(x=>{
     if(x.group!==grupoAtual){ grupoAtual=x.group; html+=`<h3 class="lib-group">${esc(grupoAtual||"Outro")}</h3>`; }
@@ -4442,11 +4453,11 @@ function viewWeekRoutine(st,dow){
     const d=st.days.find(x=>x.id===entry);
     const ativo=isActiveRest(entry), note=activeRestNote(entry);
     const label=d?esc(d.name):ativo?"🚶 Descanso ativo":"😴 Descanso total";
-    return `<div class="week-row ${i===dow?"today":""} ${d?"":ativo?"is-active-rest":"is-rest"}" data-week-row="${i}">
+    return `<div class="week-row ${isTrainer()?"is-trainer":""} ${i===dow?"today":""} ${d?"":ativo?"is-active-rest":"is-rest"}" data-week-row="${i}">
       <span class="week-weekday">${WEEKDAYS_SHORT[i]}${i===dow?`<small>hoje</small>`:""}</span>
       <div class="week-slot" data-week-slot="${i}">
-        ${isTrainer()?`<span class="drag-handle" data-drag-week="${i}" role="button" tabindex="0" aria-label="Arrastar ${esc(weekDayName(st,i))} de ${w} para outro dia da semana" title="Arraste para trocar de dia">⠿</span>`:""}
-        <span class="week-training-wrap"><strong class="week-training">${label}</strong>${ativo&&note&&!isTrainer()?`<small class="week-note">${esc(note)}</small>`:""}</span>
+        ${isTrainer()?`<span class="drag-handle" data-drag-week="${i}" role="button" tabindex="0" aria-label="Arrastar ${esc(weekDayName(st,i))} de ${w} para outro dia da semana" title="Arraste para trocar de dia">⠿</span>`
+        :`<span class="week-training-wrap"><strong class="week-training">${label}</strong>${ativo&&note?`<small class="week-note">${esc(note)}</small>`:""}</span>`}
       </div>
       ${isTrainer()?`<select class="week-select" data-week="${i}" aria-label="Treino ou descanso de ${w}"><option value="" ${!d&&!ativo?"selected":""}>😴 Descanso total</option><option value="${ACTIVE_REST_VALUE}" ${ativo?"selected":""}>🚶 Descanso ativo</option>${st.days.map(x=>`<option value="${esc(x.id)}" ${entry===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`:""}
       ${isTrainer()&&ativo?`<label class="week-note-edit">Orientação do descanso ativo<input data-week-note="${i}" maxlength="80" value="${esc(note)}" placeholder="Ex.: 30 min caminhada, mobilidade leve" aria-label="Orientação do descanso ativo de ${w}"></label>`:""}
@@ -4725,7 +4736,7 @@ function openDayMenu(st, day){
   const srcDayOptions=srcFirst && (srcFirst.days||[]).length
     ? srcFirst.days.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} (${(d.exercises||[]).length} exercício(s))</option>`).join("")
     : `<option value="">Sem treino para copiar</option>`;
-  const semOutros=`<p class="muted swap-note">Nenhum outro aluno cadastrado ainda — cadastre outro aluno para copiar treinos entre eles.</p>`;
+  const semOutros=`<p class="muted swap-note">Nenhum outro aluno ainda.</p>`;
   const wrap=document.createElement("div");
   wrap.id="dayMenuSheet";
   wrap.className="day-menu-overlay";
@@ -5062,7 +5073,6 @@ function viewTreino(){
     <details class="more"><summary>Mais opções</summary>
       <div class="row plan-actions">
         <button class="btn big-action" id="editDivision">✏️ Editar / trocar divisão</button>
-        <button class="btn big-action" id="editExercisesTop">✏️ Editar exercícios</button>
         ${payLinkFor(st)?`<a class="btn big-action" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Planos e pagamentos</a>`:""}
       </div>
     </details>`:""}
@@ -5103,13 +5113,13 @@ function videoLinkRow(e){
   return `<details class="more video-details"><summary>${url?"▶️ Vídeo de execução":"🔗 Vídeo (sem link)"}</summary>
     <div class="video-link-row">${linkHtml}
     ${isTrainer()?`<span class="video-link-edit"><input type="url" inputmode="url" data-video-input value="${esc(url)}" placeholder="Cole o link do vídeo" aria-label="Link do vídeo de ${esc(e.name)}"><button class="btn small primary" data-save-video title="Salvar só o link">💾 Salvar link</button>${url?`<button class="btn small" data-save-library title="Salvar este exercício e vídeo na biblioteca reutilizável">📚 Biblioteca</button>`:""}</span>`:""}
-    </div>${isDirectVideo(url)?directVideoTag(url):""}</details>`;
+    </div>${isDirectVideo(url)?directVideoTag(url):(url&&/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)/.test(url)?videoEmbed(url):"")}</details>`;
 }
 function planExerciseRow(st,day,e,i){
   return `<div class="ex plan-ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
-    <p class="muted ex-meta">${esc(e.group)} · ${prescriptionText(e)} · descanso ${e.rest}s</p>
+    <p class="muted ex-meta">${esc(e.group)}${prescriptionMetaText(e)} · descanso ${e.rest}s</p>
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
     ${videoLinkRow(e)}
@@ -5162,11 +5172,10 @@ function exerciseCard(st,day,e,i){
   return `<div class="ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
-    <p class="muted ex-meta">${prescriptionText(e)} · descanso ${e.rest}s${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
+    <p class="muted ex-meta">${prescriptionMetaText(e).replace(/^ · /,"")}${isTimed(e)?"":" · "}descanso ${e.rest}s${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
     ${videoLinkRow(e)}
-    ${e.video && !isDirectVideo(e.video)?`<details class="more video-details"><summary>▶️ Assistir execução</summary>${videoEmbed(e.video)}</details>`:""}
     ${Array.from({length:displayedSets(st,e)},(_,si)=>{
       const log=todayLogs.find(l=>l.setIndex===si)||{};
       const done=!!todayLogs.find(l=>l.setIndex===si);
@@ -5311,7 +5320,7 @@ function viewExecucao(st,day){
     <div class="exec-progress">${day.exercises.map((x,i)=>`<button class="exec-seg ${i===idx?"now":i<idx?"past":""}" data-exec-goto="${i}" aria-label="Ir para ${esc(x.name)}"></button>`).join("")}</div>
     ${execVideoHtml(e)}
     <div class="exec-name-row"><h2>${esc(e.name)}</h2>${methodBadge(e)}</div>
-    <p class="muted exec-meta">${prescriptionText(e)} · ${esc(e.group)}${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
+    <p class="muted exec-meta">${esc(e.group)}${prescriptionMetaText(e)}${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
     <div class="exec-tabs" role="tablist">
       <button class="exec-tab ${tab==="series"?"active":""}" data-exec-tab="series" role="tab" aria-selected="${tab==="series"}">Séries</button>
       <button class="exec-tab ${tab==="progresso"?"active":""}" data-exec-tab="progresso" role="tab" aria-selected="${tab==="progresso"}">Progresso</button>
@@ -5356,7 +5365,7 @@ function viewExecucao(st,day){
     </div>
     `:tab==="progresso"?`<div class="exec-progresso">${exerciseProgressHtml(st,e)}</div>`
     :`<div class="exec-comments">
-      ${comments.map(c=>exerciseCommentHtml(c,"exec-comment")).join("")||'<p class="muted">Nenhum comentário ainda neste exercício.</p>'}
+      ${comments.map(c=>exerciseCommentHtml(c,"exec-comment")).join("")||'<p class="muted">Sem comentários.</p>'}
       <div class="row"><input placeholder="Escreva um comentário" data-exec-comment maxlength="2000" value="${esc(execCommentPrefill)}">
       <button class="btn small" data-exec-send-comment>Enviar</button></div>
     </div>`}
@@ -5642,11 +5651,6 @@ function bindTreino(){
     if(d) openDayMenu(st,d);
   });
   const inviteTop=$("#inviteStudentTop"); if(inviteTop) inviteTop.onclick=()=>enviarConvite(st);
-  const editTop=$("#editExercisesTop"); if(editTop) editTop.onclick=()=>{
-    if(!st.days.length){ toast("Primeiro escolha uma divisão ou crie um dia de treino."); return; }
-    const c=$("#dayCard")||$("#planFullCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"}));
-    toast("Toque em ⋮ ao lado do exercício: sequência, descanso, substituir e editar.");
-  };
   const modeDia=$("#planModeDia"); if(modeDia) modeDia.onclick=()=>{planViewMode="dia";render();};
   const modeCompleto=$("#planModeCompleto"); if(modeCompleto) modeCompleto.onclick=()=>{planViewMode="completo";render();const c=$("#planFullCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"}));};
   const acrescentarExercicioEm=async(targetDay)=>{
@@ -6026,7 +6030,7 @@ function viewChat(){
     <div class="chat-msgs" id="chatMsgs">
       ${msgs.map(m=>`<div class="chat-row ${m.sender===mySender?"mine":"theirs"}">
         <div class="chat-bubble">${esc(m.body)}<small>${fmtChatTime(m.createdAt)}${m.failed?' · <span class="chat-failed">⚠️ não enviou</span> <button class="btn small" data-retry-msg="'+m.id+'">Reenviar</button>':""}</small></div>
-      </div>`).join("")||`<p class="muted chat-empty">${isTrainer()?"Sem mensagens com "+esc(st.name)+" ainda.":"Nenhuma mensagem ainda. Manda a primeira 👇"}</p>`}
+      </div>`).join("")||`<p class="muted chat-empty">${isTrainer()?"Sem mensagens ainda.":"Sem mensagens. Manda a primeira 👇"}</p>`}
     </div>
     <form class="chat-composer" id="chatForm">
       <input id="chatInput" placeholder="Escreva sua mensagem..." autocomplete="off" maxlength="2000" aria-label="Mensagem">
@@ -6343,7 +6347,7 @@ function weeklyVolumeHtml(st){
   if(!d.groups.length) return `<div class="card weekly-volume" id="weeklyVolumeCard">
     <h2>📊 Volume da semana</h2>
     <p class="muted">${esc(d.range.label)} · seg a dom</p>
-    <div class="evo-empty">📊<p><strong>Ainda sem volume nesta semana.</strong><br>Monte a programação da semana e registre as séries — séries por grupamento, volume por exercício e volume load aparecem aqui.</p></div></div>`;
+    <div class="evo-empty">📊<p>Sem volume nesta semana.</p></div></div>`;
   const maxGroupSets=Math.max(1,...d.groups.map(g=>Math.max(g.sets,g.prescribedSets)));
   const maxExLoad=Math.max(1,...d.exercises.map(e=>e.volumeLoad));
   const groupRows=d.groups.map(g=>{
@@ -6404,7 +6408,7 @@ function exerciseProgressHtml(st,ex,selOpt){
   const metricBtns=`<div class="evo-metric-btns" role="group" aria-label="Métrica do gráfico">${metricKeys.map(k=>`<button type="button" class="evo-metric-btn${evoMetric===k?" active":""}" data-evo-metric="${k}" aria-pressed="${evoMetric===k}">${EVO_METRICS[k].label}</button>`).join("")}</div>`;
   const weekHtml=exerciseWeekHtml(st,name,opt,timed);
   if(!serieAll.length) return `<div class="evo-progress" data-evo-progress="${esc(name)}">${head}${weekHtml}
-    <div class="evo-empty">📈<p><strong>Ainda sem registros de ${esc(name)}.</strong><br>${timed?"Conclua o tempo no treino e o gráfico de minutos por sessão aparece aqui.":"Registre as séries no treino e o progresso de volume e pesos aparece aqui."}</p></div>${metricBtns}</div>`;
+    <div class="evo-empty">📈<p>Sem registros de ${esc(name)} ainda.</p></div>${metricBtns}</div>`;
   const serie=evoFiltered(serieAll);
   const selected=serie.find(d=>d.date===evoSelectedDate)||serie[serie.length-1];
   return `<div class="evo-progress" data-evo-progress="${esc(name)}">${head}${weekHtml}
@@ -6444,7 +6448,7 @@ function bindExerciseProgress(st){
 function exerciseEvolutionHtml(st){
   const opts=exerciseOptionsFor(st);
   if(!opts.length) return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>
-    <div class="evo-empty">🏋️<p><strong>Nenhum exercício ainda.</strong><br>Monte o treino e registre as séries — o gráfico de evolução aparece aqui.</p></div></div>`;
+    <div class="evo-empty">🏋️<p>Nenhum exercício ainda.</p></div></div>`;
   let sel=opts.find(o=>exKey(o.name)===exKey(progressoExercicio));
   if(!sel){ sel=opts.find(o=>o.logs>0)||opts[0]; progressoExercicio=sel.name; }
   const timed=!!sel.timed;
@@ -6456,13 +6460,10 @@ function exerciseEvolutionHtml(st){
   const serie=evoFiltered(serieAll);
   if(timed) evoMetric="tempo"; else if(evoMetric==="tempo"||evoMetric==="medio") evoMetric="volume";
   const cfg=EVO_METRICS[evoMetric];
-  const record=serieAll.reduce((a,d)=>cfg.value(d)>cfg.value(a)?d:a,serieAll[0]);
   const firstVal=cfg.value(serie[0]), lastVal=cfg.value(serie[serie.length-1]);
   const delta=firstVal>0?((lastVal-firstVal)/firstVal*100):null;
   return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>${select}
     <div class="evo-summary">
-      <div class="kpi"><b>${cfg.fmt(cfg.value(record))}</b>recorde · ${dataBR(record.date)}</div>
-      <div class="kpi"><b>${cfg.fmt(cfg.value(serieAll[serieAll.length-1]))}</b>último registro · ${dataBR(serieAll[serieAll.length-1].date)}</div>
       <div class="kpi"><b>${delta===null||serie.length<2?"—":(delta>=0?"+":"")+fmt1(delta)+"%"}</b>evolução no período</div>
       <div class="kpi"><b>${serie.length}</b>treino(s) no período</div>
     </div>
@@ -6505,7 +6506,7 @@ function viewProgresso(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const sessions=DB.sessions.filter(s=>s.studentId===st.id);
   return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+photosCardHtml(st)+bodyChartsHtml(st)+`
-  <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado ainda.</p>'}</details>`
+  <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`
   +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2></div>${viewAvaliacao({embedded:true})}</div>`:"");
 }
 function barChart(canvas, labels, values){
@@ -6736,7 +6737,7 @@ function viewAvaliacao(opts){
       <div class="kpi"><b>${last.leanMass!=null?fmt1(last.leanMass)+" kg":"-"}</b>massa magra</div>
       <div class="kpi"><b>${last.weight?fmt1(last.weight)+" kg":"-"}</b>peso · ${dataBR(last.date)}</div></div>
     ${list.filter(x=>x.bodyFat!=null).length>1?'<canvas class="chart" id="chartFat"></canvas><p class="muted">Evolução do % de gordura</p>':""}`
-    :last?"":'<p class="muted">Nenhuma avaliação ainda.</p>'}
+    :last?"":'<p class="muted">Sem avaliação ainda.</p>'}
     ${list.slice().reverse().map((x,i,arr)=>{
       const prev=arr[i+1];
       const dFat=prev&&x.bodyFat!=null&&prev.bodyFat!=null?x.bodyFat-prev.bodyFat:null;
@@ -7095,6 +7096,8 @@ async function restaurarSessaoOuConvite(){
 }
 bootStarted=true;
 restaurarSessaoOuConvite();
+
+
 </script>
 <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
