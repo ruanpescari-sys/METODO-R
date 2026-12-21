@@ -542,7 +542,43 @@ window.METODO_R_CONFIG = {
   vapidPublicKey: "" // push com app fechado: cole a chave pública VAPID (ver README)
 };
 </script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* Convite: aviso imediato, antes do CDN do Supabase e do app.
+   Se algo travar no caminho, a tela nunca fica muda. */
+(function(){
+  try{
+    var href=String(location.href||"");
+    var code="";
+    try{ code=new URLSearchParams(location.search).get("aluno")||""; }catch(e){}
+    if(!code){ try{ code=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("aluno")||""; }catch(e){} }
+    if(!code){
+      var m=href.match(/[?&#]aluno(?:=|%3D)([A-Za-z0-9-]+)/i);
+      if(m) code=m[1];
+    }
+    code=String(code||"").replace(/[^A-Za-z0-9]/g,"").toUpperCase();
+    if(!code) return;
+    window.__metodoRInviteCode=code;
+    try{
+      localStorage.setItem("metodoRinviteCode",code);
+      localStorage.setItem("metodoRinviteExplicitAt",String(Date.now()));
+    }catch(e){}
+    var msg=document.getElementById("loginMsg");
+    if(msg){ msg.textContent="Abrindo seu treino pelo convite, aguarde..."; msg.className="msg"; }
+    var input=document.getElementById("studentCode");
+    if(input) input.value=code;
+    setTimeout(function(){
+      var login=document.getElementById("loginView");
+      var main=document.getElementById("mainView");
+      var m2=document.getElementById("loginMsg");
+      if(login && main && !login.classList.contains("hidden") && main.classList.contains("hidden") && m2 && /Abrindo seu treino/.test(m2.textContent||"")){
+        m2.textContent="Este convite demorou para abrir. Confira sua internet, feche e abra o link completo de novo — ou toque em “Entrar com código” e confirme o código já preenchido.";
+        m2.className="msg err";
+        var d=document.getElementById("codeDetails"); if(d) d.open=true;
+      }
+    },12000);
+  }catch(e){}
+})();
+</script>
 <script>
 /* App de Treinamento Método R — versão externa (PWA)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
@@ -550,6 +586,7 @@ window.METODO_R_CONFIG = {
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
    digitando o código — ambos via RPC student_by_code (ver supabase/schema.sql). */
 const CFG = window.METODO_R_CONFIG || {};
+const HAS_REMOTE = !!(CFG.supabaseUrl && CFG.supabaseAnonKey);
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 10);
 const CODE_ALPHABET="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -629,11 +666,39 @@ let sb = null;
 let trainerUser = null;
 let chatSyncError = "";
 let lastChatRefresh = {key:"", at:0};
-try {
-  if (CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase) {
+let explicitInviteBoot = false;
+let bootStarted = false;
+let supabaseInitDone = false;
+/* O CDN do Supabase carrega DEPOIS do app (async): se ele travar ou falhar,
+   o convite ainda entra pelo REST direto e a tela nunca fica muda.
+   Quando o CDN chega, initSupabase liga sincronização/chat e, se não foi
+   convite explícito, restaura a sessão do treinador. */
+function initSupabase(){
+  if(sb || supabaseInitDone) return !!sb;
+  if(!HAS_REMOTE || !window.supabase) return false;
+  try{
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
-  }
-} catch(e){ console.warn("createClient", e); sb = null; }
+    supabaseInitDone = true;
+    const d=$("#demoBtn"); if(d) d.classList.add("hidden");
+    if(sb.auth && sb.auth.onAuthStateChange){
+      sb.auth.onAuthStateChange((event, authSession)=>{
+        /* Evento de auth nunca derruba para o login nem troca um convite
+           explícito de aluno pela sessão do treinador do mesmo aparelho. */
+        if(authSession && authSession.user) trainerUser=authSession.user;
+        else if(event==="SIGNED_OUT" && (!session || session.role==="trainer")) trainerUser=null;
+      });
+    }
+    if(session && session.role==="student"){
+      const st=DB.students.find(x=>x.id===session.studentId);
+      if(st) refreshStudentBundle(st);
+    } else if(bootStarted && !explicitInviteBoot && !session){
+      restaurarSessaoOuConvite();
+    }
+    return true;
+  }catch(e){ console.warn("createClient", e); sb = null; return false; }
+}
+window.__metodoRSupabaseReady = () => initSupabase();
+initSupabase();
 
 function seed(){
   const divs = divisionTemplates();
@@ -1509,7 +1574,7 @@ function traduzErroComentario(err){
   return traduzErroSync(err);
 }
 async function syncExerciseComment(st, e, c){
-  if(!sb){ c.syncState="ok"; c.syncError=""; save(); return true; } // demonstração local
+  if(!HAS_REMOTE){ c.syncState="ok"; c.syncError=""; save(); return true; } // demonstração local
   try{
     e=e||findExerciseForComment(st,c);
     if(e && !c.exerciseName) c.exerciseName=e.name;
@@ -1570,7 +1635,7 @@ async function sendExerciseComment(st, e, text){
     text:String(text||"").trim().slice(0,2000), date:todayISO(),
     createdAt:new Date().toISOString(),
     readAt:isTrainer()?new Date().toISOString():null,
-    syncState:sb?"pendente":"ok", syncError:""};
+    syncState:HAS_REMOTE?"pendente":"ok", syncError:""};
   commentClientId(st,c);
   DB.comments=DB.comments||[]; DB.comments.push(c); save(); render();
   const ok=await syncExerciseComment(st,e,c);
@@ -1742,7 +1807,7 @@ async function ensureStudentInDb(st){
   return isUuid(st.remoteId);
 }
 async function syncCheckin(st, c){
-  if(!sb){ c.syncState="ok"; c.syncError=""; save(); return true; } // demonstração local
+  if(!HAS_REMOTE){ c.syncState="ok"; c.syncError=""; save(); return true; } // demonstração local
   try{
     if(session && session.role==="student"){
       const {data,error}=await comTimeout(sb.rpc("student_save_checkin",
@@ -1777,7 +1842,7 @@ async function syncCheckin(st, c){
   }
 }
 async function syncHabits(st, h){
-  if(!sb){ h.syncState="ok"; h.syncError=""; st.cycleSyncState="ok"; st.cycleSyncError=""; save(); return true; }
+  if(!HAS_REMOTE){ h.syncState="ok"; h.syncError=""; st.cycleSyncState="ok"; st.cycleSyncError=""; save(); return true; }
   try{
     if(session && session.role==="student"){
       const {data,error}=await comTimeout(sb.rpc("student_save_habits",
@@ -1815,7 +1880,7 @@ async function syncHabits(st, h){
   }
 }
 async function syncSessionRecord(st, sess){
-  if(!sb){ sess.syncState="ok"; sess.syncError=""; save(); return true; }
+  if(!HAS_REMOTE){ sess.syncState="ok"; sess.syncError=""; save(); return true; }
   try{
     if(session && session.role==="student"){
       const {data,error}=await comTimeout(sb.rpc("student_save_session",
@@ -1861,7 +1926,7 @@ async function syncSession(st, dayName, comment){
   if(comment && sess.comment && sess.comment!==comment) sess.comment=sess.comment+" | "+comment;
   else if(comment) sess.comment=comment;
   sess.studentCode=st.code;
-  sess.syncState=sb?"pendente":"ok"; sess.syncError="";
+  sess.syncState=HAS_REMOTE?"pendente":"ok"; sess.syncError="";
   save();
   const ok=await syncSessionRecord(st, sess);
   if(ok) knownSessionIds.add(sess.id);
@@ -1984,7 +2049,7 @@ function traduzErroLogin(error){
   return "Não entrou: "+msg;
 }
 const comTimeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>rej(new Error("Tempo esgotado. Confira sua internet e tente de novo.")), ms))]);
-if(sb){ const d=$("#demoBtn"); if(d) d.classList.add("hidden"); }
+if(HAS_REMOTE){ const d=$("#demoBtn"); if(d) d.classList.add("hidden"); }
 else $("#demoBtn").onclick = () => enter({role:"trainer"});
 let authAttempt=0;
 $("#trainerLoginBtn").onclick = async () => {
@@ -2026,9 +2091,10 @@ function inviteLinkFor(s){
     u.search=""; u.hash="";
     u.pathname=u.pathname.replace(/index\.html$/,""); // convite limpo na raiz ou em subpasta (GitHub Pages)
     u.searchParams.set("aluno", s.code);
+    u.hash="aluno="+encodeURIComponent(s.code);
     return u.toString();
   }catch(e){
-    return location.href.split(/[?#]/)[0]+"?aluno="+encodeURIComponent(s.code);
+    return location.href.split(/[?#]/)[0]+"?aluno="+encodeURIComponent(s.code)+"#aluno="+encodeURIComponent(s.code);
   }
 }
 function inviteMessageFor(s){
@@ -2037,11 +2103,11 @@ function inviteMessageFor(s){
 function studentSavedInDb(s){ return !!s && !s.demo && studentSaveState(s)==="salvo"; }
 async function enviarConvite(s){
   if(!s) return;
-  if(sb && !trainerUser){
+  if(HAS_REMOTE && !trainerUser){
     alert("⚠️ Você está na demonstração local.\n\nEntre como treinador (e-mail e senha) para o aluno salvar no banco e o link de convite abrir no celular dele.");
     return;
   }
-  if(sb && !studentSavedInDb(s)){
+  if(HAS_REMOTE && !studentSavedInDb(s)){
     if(s.syncState==="enviando"){ toast("⏳ Aguarde "+s.name+" terminar de salvar no banco..."); return; }
     toast("⏳ Salvando "+s.name+" no banco antes de enviar o convite...");
     const ok = await saveStudentToDb(s);
@@ -2064,6 +2130,53 @@ async function enviarConvite(s){
     prompt("Convite pronto — copie e envie no WhatsApp:", text);
   }
 }
+
+/* Código do convite na URL: query (?aluno=), hash (#aluno=) ou href
+   codificado pelo WhatsApp. Códigos antigos (6) e novos (12) valem. */
+function inviteCodeFromUrl(){
+  let code="";
+  try{ code=new URLSearchParams(location.search).get("aluno")||""; }catch(e){}
+  if(!code){ try{ code=new URLSearchParams(String(location.hash||"").replace(/^#/,"")).get("aluno")||""; }catch(e){} }
+  if(!code){
+    const m=String(location.href||"").match(/[?&#]aluno(?:=|%3D)([A-Za-z0-9-]+)/i);
+    if(m) code=m[1];
+  }
+  if(!code && window.__metodoRInviteCode) code=window.__metodoRInviteCode;
+  return String(code||"").replace(/[^A-Za-z0-9]/g,"").toUpperCase();
+}
+/* student_by_code via REST direto, só com a chave publicável (papel anon):
+   não depende do CDN do Supabase JS nem da sessão do treinador salva no
+   mesmo aparelho — convite explícito entra como aluno sempre. */
+async function studentByCodeRemote(code){
+  const ctrl=(typeof AbortController!=="undefined") ? new AbortController() : null;
+  const timer=ctrl ? setTimeout(()=>{ try{ctrl.abort();}catch(e){} },15000) : null;
+  try{
+    const r=await fetch(String(CFG.supabaseUrl).replace(/\/+$/,"")+"/rest/v1/rpc/student_by_code",{
+      method:"POST",
+      headers:{"apikey":CFG.supabaseAnonKey,"Content-Type":"application/json"},
+      body:JSON.stringify({p_code:code}),
+      signal:ctrl?ctrl.signal:undefined
+    });
+    const text=await r.text();
+    let data=null; try{ data=text?JSON.parse(text):null; }catch(e){}
+    if(!r.ok) throw new Error((data&&(data.message||data.hint||data.code))||("HTTP "+r.status));
+    return data;
+  }finally{ if(timer) clearTimeout(timer); }
+}
+function refreshStudentBundle(st){
+  if(!st || !sb) return;
+  const seguro=p=>{ try{ const x=p&&p.catch?p.catch(()=>{}):p; return x; }catch(e){ return null; } };
+  seguro(refreshChat(st,true).then(()=>{ if(session && session.role==="student") renderBackground(); }));
+  seguro(refreshExerciseComments(st).then(()=>{
+    (DB.comments||[]).forEach(c=>knownCommentIds.add(c.id));
+    if(session && session.role==="student") renderBackground();
+  }));
+  seguro(refreshStudentAssessments(st));
+  seguro(refreshPhotos(st));
+  seguro(refreshStudentLogs(st).then(()=>{ snapshotKnown(); if(session && session.role==="student") renderBackground(); }));
+  seguro(retryPendingAnamnesis(st)); seguro(retryPendingLogs());
+  seguro(refreshCheckinsHabits(st).then(()=>{ if(session && session.role==="student") renderBackground(); }));
+}
 async function entrarComoAluno(rawCode, viaConvite){
   const attempt=++authAttempt;
   const loginBtn=$("#studentLoginBtn"); if(loginBtn) loginBtn.disabled=true;
@@ -2078,11 +2191,11 @@ async function entrarComoAlunoInner(rawCode, viaConvite, attempt){
     return false;
   }
   showLoginMsg(viaConvite ? "Abrindo seu treino pelo convite, aguarde..." : "Procurando seu treino, aguarde...");
-  if(sb){
+  if(HAS_REMOTE){
     try{
-      const {data,error} = await comTimeout(sb.rpc("student_by_code",{p_code:code}), 20000);
+      const data = await studentByCodeRemote(code);
       if(attempt!==authAttempt) return false;
-      if(error || !data){
+      if(!data){
         abrirCodigoManual(); showLoginMsg(viaConvite ? "Este convite não abriu seu treino. Peça um novo link ao Ruan — ou digite seu código abaixo." : "Código não encontrado. Confira o código com o Ruan e tente de novo.", "err");
         return false;
       }
@@ -2108,22 +2221,16 @@ async function entrarComoAlunoInner(rawCode, viaConvite, attempt){
         exercises:(d.exercises||[]).map(e=>({id:e.id, remoteId:e.id, name:e.name, group:e.muscle_group,
           sets:e.sets, reps:e.rep_range, rest:e.rest_seconds, method:e.method, video:e.video_url||"", notes:e.notes||""}))}));
       st.week = Array.isArray(data.week_schedule) ? data.week_schedule : [null,null,null,null,null,null,null];
-      try{ localStorage.setItem("metodoRinviteCode", code); }catch(e){}
+      try{ localStorage.setItem("metodoRinviteCode", code); localStorage.removeItem("metodoRinviteExplicitAt"); }catch(e){}
       save();
       enter({role:"student", studentId:st.id});
-      refreshChat(st,true).then(()=>{ if(session && session.role==="student") renderBackground(); });
-      refreshExerciseComments(st).then(()=>{
-        (DB.comments||[]).forEach(c=>knownCommentIds.add(c.id)); // comentários antigos não viram aviso ao entrar
-        if(session && session.role==="student") renderBackground();
-      });
-      refreshStudentAssessments(st);
-      refreshPhotos(st);
-      refreshStudentLogs(st).then(()=>{ snapshotKnown(); if(session && session.role==="student") renderBackground(); });
-      retryPendingAnamnesis(st); retryPendingLogs();
-      refreshCheckinsHabits(st).then(()=>{ if(session && session.role==="student") renderBackground(); });
+      refreshStudentBundle(st); // sem CDN ainda, initSupabase chama de novo ao chegar
       return true;
     }catch(e){
-      showLoginMsg("Falha de conexão ao abrir seu treino. Confira sua internet e abra o link de novo — se abriu pelo WhatsApp/Instagram, abra no Safari/Chrome.", "err");
+      console.warn("entrarComoAluno",e);
+      abrirCodigoManual();
+      const input=$("#studentCode"); if(input) input.value=code;
+      showLoginMsg("Não consegui abrir seu treino pelo convite. Confira sua internet e toque em “Entrar no meu treino” — o código já está preenchido. Se continuar, peça um novo link ao Ruan.", "err");
       return false;
     }
   }
@@ -2144,8 +2251,8 @@ $("#logoutBtn").onclick = async () => {
   execState=null; execCommentPrefill=""; formDirty=false; backgroundRenderPending=false;
   try{ closeTimer(); }catch(e){}
   const np=$("#notifPanel"); if(np) np.classList.add("hidden"); renderNotifBadge();
-  try{ localStorage.removeItem("metodoRinviteCode"); }catch(e){}
-  try{ const u=new URL(location.href); u.searchParams.delete("aluno"); history.replaceState(null,"",u.toString()); }catch(e){}
+  try{ localStorage.removeItem("metodoRinviteCode"); localStorage.removeItem("metodoRinviteExplicitAt"); }catch(e){}
+  try{ const u=new URL(location.href); u.searchParams.delete("aluno"); if(/aluno=/.test(u.hash)) u.hash=""; history.replaceState(null,"",u.toString()); }catch(e){}
   if(sb){ try{ await comTimeout(sb.auth.signOut(),8000); }catch(e){} }
   $("#mainView").classList.add("hidden"); $("#loginView").classList.remove("hidden"); $("#logoutBtn").classList.add("hidden"); $("#roleLabel").textContent="Acesso";
 };
@@ -2637,7 +2744,7 @@ function photosOf(st){
 }
 async function syncPhoto(st, photo, opts){
   opts=opts||{};
-  if(!sb){ photo.syncState="ok"; save(); return true; } // demonstração local
+  if(!HAS_REMOTE){ photo.syncState="ok"; save(); return true; } // demonstração local
   try{
     if(session && session.role==="student"){
       if(!photo.clientId) photo.clientId="photo:"+(st.code||st.id)+":"+photo.id;
@@ -4544,7 +4651,7 @@ async function refreshChat(st, force){
 async function syncChatMessage(st, msg){
   if(!msg.clientId) msg.clientId=(msg.sender||"student")+":"+(st.code||st.id)+":"+msg.id;
   msg.syncState="pendente"; save();
-  if(!sb){ msg.syncState="ok"; return true; } // demonstração local
+  if(!HAS_REMOTE){ msg.syncState="ok"; return true; } // demonstração local
   try{
     if(session && session.role==="student"){
       const {data,error} = await comTimeout(sb.rpc("student_send_message",{p_code:st.code,p_body:msg.body,p_client_id:msg.clientId}), 20000);
@@ -5278,7 +5385,7 @@ function bindAcomp(){
       return toast("⚠️ Confira os valores: dor/sono de 1 a 5, peso e medidas plausíveis.");
     if(Object.values(novo).every(x=>x===null)) return toast("Preencha pelo menos um campo do check-in.");
     CHECKIN_FIELDS.forEach(f=>{ c[f]=novo[f]; }); // campo limpo apaga de verdade
-    c.studentCode=st.code; c.syncState=sb?"pendente":"ok"; c.syncError="";
+    c.studentCode=st.code; c.syncState=HAS_REMOTE?"pendente":"ok"; c.syncError="";
     save(); render();
     const ok=await syncCheckin(st,c);
     toast(ok ? "Check-in salvo ✓"
@@ -5287,7 +5394,7 @@ function bindAcomp(){
   };
   $("#saveHabits").onclick=async()=>{
     st.cycleStart=$("#cycleStart").value;
-    st.cycleSyncState=sb?"pendente":"ok"; st.cycleSyncError="";
+    st.cycleSyncState=HAS_REMOTE?"pendente":"ok"; st.cycleSyncError="";
     const v=id=>{const x=$(id).value;return x===""?null:+x;};
     DB.habits=DB.habits||[];
     let h=DB.habits.find(x=>x.studentId===st.id && x.date===todayISO());
@@ -5299,7 +5406,7 @@ function bindAcomp(){
     if(st.cycleStart && st.cycleStart>todayISO()) return toast("⚠️ Data do ciclo no futuro — confira.");
     if(Object.values(novo).every(x=>x===null) && !st.cycleStart) return toast("Preencha pelo menos um hábito ou a data do ciclo.");
     HABIT_FIELDS.forEach(f=>{ h[f]=novo[f]; });
-    h.studentCode=st.code; h.syncState=sb?"pendente":"ok"; h.syncError="";
+    h.studentCode=st.code; h.syncState=HAS_REMOTE?"pendente":"ok"; h.syncError="";
     save(); render();
     const ok=await syncHabits(st,h);
     toast(ok ? "Salvo ✓"
@@ -5317,29 +5424,40 @@ function bindAcomp(){
       iPhone, memória) caía na tela de login;
    3) senão, convite já usado neste aparelho entra como aluno.
    Sair (logout) limpa convite e encerra a sessão do treinador. */
-(async function restaurarSessaoOuConvite(){
-  if(sb && sb.auth && sb.auth.onAuthStateChange){
-    sb.auth.onAuthStateChange((event, authSession)=>{
-      /* Evento de auth (refresh/expiração de token) nunca derruba o
-         usuário para a tela de login no meio do uso ou do vídeo. */
-      if(authSession && authSession.user) trainerUser=authSession.user;
-      else if(event==="SIGNED_OUT" && (!session || session.role==="trainer")) trainerUser=null;
-    });
-  }
-  let codeUrl="", codeSalvo="";
-  try{ codeUrl=new URLSearchParams(location.search).get("aluno")||""; }catch(e){}
+async function restaurarSessaoOuConvite(){
+  let codeUrl="", codeSalvo="", explicitAt=0;
+  try{ codeUrl=inviteCodeFromUrl(); }catch(e){}
   try{ codeSalvo=localStorage.getItem("metodoRinviteCode")||""; }catch(e){}
+  try{ explicitAt=+localStorage.getItem("metodoRinviteExplicitAt")||0; }catch(e){}
+  const explicitFresh = !!(explicitAt && (Date.now()-explicitAt)<15*60*1000 && (codeUrl||codeSalvo));
   const entrarAluno=code=>{
     const input=$("#studentCode");
-    if(input) input.value=code.trim().toUpperCase();
+    if(input) input.value=String(code||"").trim().toUpperCase();
     entrarComoAluno(code, true);
   };
-  if(codeUrl){ entrarAluno(codeUrl); return; }
+  /* 1) Convite explícito (query/hash, ou registrado pelo script inicial
+     minutos atrás se o WhatsApp perdeu a query): entra como aluno mesmo
+     com sessão do treinador neste aparelho. Nunca restaura treinador. */
+  if(codeUrl || explicitFresh){
+    explicitInviteBoot=true;
+    try{ localStorage.removeItem("metodoRinviteExplicitAt"); }catch(e){}
+    entrarAluno(codeUrl||codeSalvo);
+    return;
+  }
+  /* 2) Sem convite: espera o CDN para restaurar o treinador, com aviso
+     visível em vez de tela muda se a conexão demorar/falhar. */
+  if(HAS_REMOTE && !sb){
+    showLoginMsg("Carregando conexão, aguarde...");
+    setTimeout(()=>{
+      if(!session && !sb) showLoginMsg("Não consegui carregar a conexão com o servidor. Confira sua internet, feche e abra o link de novo — se abriu pelo WhatsApp/Instagram, abra no Safari/Chrome.", "err");
+    },8000);
+    return; // initSupabase chama de novo quando o CDN chegar
+  }
   if(sb){
     try{
       const {data}=await comTimeout(sb.auth.getSession(),10000);
       const user=data && data.session && data.session.user;
-      if(user && !session){
+      if(user && !session && !explicitInviteBoot){
         trainerUser=user;
         DB.settings=DB.settings||{};
         if(DB.settings.ownerId && DB.settings.ownerId!==user.id){
@@ -5349,15 +5467,20 @@ function bindAcomp(){
         try{ await comTimeout(loadRemoteStudents(),20000); }
         catch(e){ console.warn("loadRemoteStudents (restaurar sessão)",e); }
         if(session && session.role!=="trainer"){ trainerUser=null; return; }
-        if(!session) enter({role:"trainer"});
+        if(!session && !explicitInviteBoot) enter({role:"trainer"});
         return;
       }
-      if(user) return; // já entrou manualmente enquanto restaurava
+      if(user) return;
     }catch(e){ console.warn("restaurar sessão do treinador",e); }
   }
+  /* 3) Convite já usado neste aparelho, ou aviso claro (nunca tela muda). */
   if(codeSalvo && !session) entrarAluno(codeSalvo);
-  else if(!session && CFG.supabaseUrl && !sb) showLoginMsg("Não consegui carregar a conexão com o servidor (internet/CDN). Feche e abra o link de novo — se abriu pelo Instagram/WhatsApp, abra no Safari/Chrome.", "err");
-})();
+  else if(!session) showLoginMsg("Abra pelo link completo que o Ruan te enviou para entrar direto no seu treino — ou toque em “Sou o treinador”.", "err");
+}
+bootStarted=true;
+restaurarSessaoOuConvite();
+
 </script>
+<script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
 </html>
