@@ -1004,6 +1004,102 @@ function makeStudent(name, division){
     week:(()=>{ const slots={1:[0],2:[0,3],3:[0,2,4],4:[0,1,3,4],5:[0,1,2,3,4],6:[0,1,2,3,4,5],7:[0,1,2,3,4,5,6]}[Math.min(days.length,7)]||[]; const w=[null,null,null,null,null,null,null]; slots.forEach((slot,i)=>{ if(days[i]) w[slot]=days[i].id; }); return w; })(),
     plan:"", dueDate:"", goal:"", restrictions:"", cycleStart:"", anamnesis:{}, billing:{block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]}};
 }
+
+/* ---------- Aluno duplicado no aparelho ----------
+   Mesmo código (ou mesmo id do banco) em duas fichas locais é a MESMA
+   aluna: junta numa ficha só, sem perder treino nem registros. A ficha
+   que fica é a que está sendo salva (ou, na abertura, a que tem erro/
+   pendência); a outra só doa o id do banco, os ids de dias/exercícios
+   que casam pelo nome e os registros, que passam para a ficha que fica.
+   Sem isso, a ficha sem id do banco tentava CRIAR a aluna de novo e o
+   banco recusava pelo código já existente ("duplicate key"). */
+function ehUuidLocal(v){ return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v||""); }
+function codigoAluno(st){ return String((st&&st.code)||"").trim().toUpperCase(); }
+function totalExercicios(st){ return ((st&&st.days)||[]).reduce((n,d)=>n+(((d&&d.exercises)||[]).length),0); }
+function adotarIdsTreino(dest, orig){
+  const usados=new Set((dest.days||[]).filter(d=>ehUuidLocal(d.remoteId)).map(d=>d.remoteId));
+  (dest.days||[]).forEach((d,di)=>{
+    if(!ehUuidLocal(d.remoteId)){
+      let cand=(orig.days||[]).find(x=>ehUuidLocal(x.remoteId)&&!usados.has(x.remoteId)&&normExName(x.name)===normExName(d.name));
+      if(!cand){
+        const od=(orig.days||[])[di];
+        if(od&&ehUuidLocal(od.remoteId)&&!usados.has(od.remoteId)){
+          const nomes=new Set((d.exercises||[]).map(e=>normExName(e.name)));
+          if(!(d.exercises||[]).length||(od.exercises||[]).some(e=>nomes.has(normExName(e.name)))) cand=od;
+        }
+      }
+      if(cand){ d.remoteId=cand.remoteId; usados.add(cand.remoteId); }
+    }
+    const od=(orig.days||[]).find(x=>x.remoteId&&x.remoteId===d.remoteId)
+      ||(orig.days||[]).find(x=>normExName(x.name)===normExName(d.name))||(orig.days||[])[di];
+    if(!od) return;
+    const usadosEx=new Set((d.exercises||[]).filter(e=>ehUuidLocal(e.remoteId)).map(e=>e.remoteId));
+    (d.exercises||[]).forEach(e=>{
+      if(ehUuidLocal(e.remoteId)) return;
+      const cand=(od.exercises||[]).find(x=>ehUuidLocal(x.remoteId)&&!usadosEx.has(x.remoteId)&&normExName(x.name)===normExName(e.name));
+      if(cand){ e.remoteId=cand.remoteId; usadosEx.add(cand.remoteId); }
+    });
+  });
+}
+function juntarDuplicadasLocais(st, db){
+  db=db||DB;
+  if(!st||!db||!Array.isArray(db.students)) return 0;
+  const code=codigoAluno(st); if(code) st.code=code;
+  const dups=db.students.filter(x=>x!==st&&!x.demo&&!x.deleted
+    &&((code&&codigoAluno(x)===code)||(ehUuidLocal(st.remoteId)&&x.remoteId===st.remoteId)));
+  if(!dups.length) return 0;
+  for(const dup of dups){
+    dup.mergedInto=st.id;
+    if(!ehUuidLocal(st.remoteId)&&ehUuidLocal(dup.remoteId)) st.remoteId=dup.remoteId;
+    if(!totalExercicios(st)&&totalExercicios(dup)){
+      st.days=dup.days; st.week=dup.week;
+      if(!st.divisionName) st.divisionName=dup.divisionName||"";
+    } else adotarIdsTreino(st,dup);
+    if(Array.isArray(st.week)&&Array.isArray(dup.week)&&!st.week.some(w=>w)&&dup.week.some(w=>w)){
+      st.week=dup.week.map(w=>{
+        if(!w||typeof w==="object") return w||null;
+        const od=(dup.days||[]).find(d=>d.id===w); if(!od) return null;
+        const nd=(st.days||[]).find(d=>d.remoteId&&d.remoteId===od.remoteId)
+          ||(st.days||[]).find(d=>normExName(d.name)===normExName(od.name));
+        return nd?nd.id:null;
+      });
+    }
+    ["divisionName","plan","dueDate","goal","restrictions","cycleStart"].forEach(k=>{ if(!st[k]&&dup[k]) st[k]=dup[k]; });
+    if((!st.anamnesis||!Object.keys(st.anamnesis).length)&&dup.anamnesis&&Object.keys(dup.anamnesis).length) st.anamnesis=dup.anamnesis;
+    const billingVazio=!st.billing||(!st.billing.amount&&!st.billing.startDate&&!(st.billing.history||[]).length);
+    if(billingVazio&&dup.billing&&(dup.billing.amount||dup.billing.startDate||(dup.billing.history||[]).length)) st.billing=dup.billing;
+    st.knownDayIds=[...new Set([...(st.knownDayIds||[]),...(dup.knownDayIds||[])])];
+    st.knownExIds=[...new Set([...(st.knownExIds||[]),...(dup.knownExIds||[])])];
+    ["logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","deletedLogs"].forEach(k=>{
+      (db[k]||[]).forEach(x=>{ if(x.studentId===dup.id){ x.studentId=st.id; if("studentCode" in x) x.studentCode=st.code; } });
+    });
+    if(db.extraSets) Object.keys(db.extraSets).forEach(k=>{
+      if(k.startsWith(dup.id+":")){ const nk=st.id+k.slice(dup.id.length);
+        if(db.extraSets[nk]===undefined) db.extraSets[nk]=db.extraSets[k]; delete db.extraSets[k]; }
+    });
+    if(db===DB&&currentStudentId===dup.id) currentStudentId=st.id;
+  }
+  db.students=db.students.filter(x=>!dups.includes(x));
+  return dups.length;
+}
+function juntarTodasDuplicadasLocais(db){
+  db=db||DB;
+  if(!db||!Array.isArray(db.students)) return 0;
+  let total=0;
+  for(const st of [...db.students]){
+    if(!db.students.includes(st)||st.demo||st.deleted) continue;
+    const code=codigoAluno(st);
+    const grupo=db.students.filter(x=>!x.demo&&!x.deleted
+      &&((code&&codigoAluno(x)===code)||(ehUuidLocal(st.remoteId)&&x.remoteId===st.remoteId)));
+    if(grupo.length<2) continue;
+    const pontos=x=>(x.syncState==="erro"?8:0)+(x.syncState==="pendente"?4:0)
+      +(ehUuidLocal(x.remoteId)?2:0)+(totalExercicios(x)?1:0);
+    const keeper=[...grupo].sort((a,b)=>pontos(b)-pontos(a))[0];
+    total+=juntarDuplicadasLocais(keeper,db);
+  }
+  return total;
+}
+
 function normalizeDb(db){
   db=db&&typeof db==="object"?db:{};
   ["students","logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","videoLibrary"].forEach(k=>{ if(!Array.isArray(db[k])) db[k]=[]; });
@@ -1023,7 +1119,12 @@ function normalizeDb(db){
     x.anamnesis=x.anamnesis&&typeof x.anamnesis==="object"?x.anamnesis:{};
     x.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},x.billing||{});
     if(!Array.isArray(x.billing.history)) x.billing.history=[];
+    if(x.code) x.code=String(x.code).trim().toUpperCase();
+    /* Erro antigo gravado no aparelho nunca volta cru para a tela. */
+    if(/já existe um registro com esse código/i.test(x.syncError||""))
+      x.syncError="Não salvou da última vez. Toque em 💾 Salvar de novo que agora ele reconhece o cadastro que já existe.";
   });
+  juntarTodasDuplicadasLocais(db);
   ["checkins","habits","sessions"].forEach(k=>{ db[k]=db[k].filter(x=>x&&validISODate(x.date)); });
   /* Água agora é em litros (máx. 5); valor local acima disso é o
      registro antigo em copos e vira décimos de litro, como no banco. */
@@ -1285,7 +1386,7 @@ function traduzErroUpload(err){
   if(/mime|invalid.*type|not supported/i.test(msg)) return "esse formato de vídeo não é aceito. Use um vídeo da galeria em MP4 ou MOV.";
   if(/row-level security|violates|permission|unauthorized|403/i.test(msg)) return "o banco bloqueou o envio. Confira se entrou como treinador e se rodou supabase/videos-galeria.sql no Supabase.";
   if(/fetch|network|failed to fetch|load failed/i.test(msg)) return "falha de conexão durante o envio. Confira a internet (de preferência Wi-Fi) e tente de novo.";
-  return msg;
+  return "Não consegui enviar o vídeo agora. Confira a internet (de preferência Wi-Fi) e tente de novo.";
 }
 async function uploadGalleryVideo(file, name, group, onStatus){
   if(!sb || !trainerUser) throw new Error("Entre como treinador para enviar vídeo da galeria.");
@@ -1379,14 +1480,25 @@ function syncSoon(st, msg){
 
 /* ---------- Sincronização Supabase ---------- */
 const isUuid = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v||"");
+/* Erro já escrito para o Ruan ler (pt-BR simples + próximo passo). */
+function erroAmigavel(msg){ const e=new Error(msg); e.amigavel=true; return e; }
+function erroDuplicadoBanco(err){
+  const msg=String((err && err.message)||err||"");
+  return String((err&&err.code)||"")==="23505"||/duplicate key|unique constraint|violates unique/i.test(msg);
+}
+/* NUNCA devolve o texto cru do banco/servidor para a tela: sempre pt-BR
+   simples dizendo o próximo passo. O detalhe técnico fica no console. */
 function traduzErroSync(err){
-  const msg=String((err && err.message)||err||"erro desconhecido");
-  if(/permission denied/i.test(msg)) return "sem permissão no banco de dados (faltam os GRANTs das tabelas). Rode o arquivo supabase/permissoes.sql no SQL Editor do Supabase e toque em 💾 Salvar no banco.";
-  if(/row-level security|violates row-level/i.test(msg)) return "o banco bloqueou por segurança (RLS). Confira se entrou como treinador e toque em 💾 Salvar no banco.";
-  if(/foreign key/i.test(msg)) return "registro ligado não encontrado no banco (treinador/aluno). Toque em 💾 Salvar no banco; se persistir, me avise.";
-  if(/duplicate key|unique/i.test(msg)) return "já existe um registro com esse código no banco.";
-  if(/fetch|network|failed to fetch|load failed|tempo esgotado/i.test(msg)) return "falha de conexão com o servidor. Confira a internet e toque em 💾 Salvar no banco.";
-  return msg;
+  if(err && err.amigavel) return err.message;
+  const msg=String((err && err.message)||err||"");
+  if(/permission denied/i.test(msg)) return "O banco não deixou salvar por permissão. Me avise para eu te passar o arquivo certo; depois toque em 💾 Salvar de novo.";
+  if(/row-level security|violates row-level/i.test(msg)) return "O banco bloqueou por segurança. Confira se entrou como treinador e toque em 💾 Salvar de novo.";
+  if(/foreign key/i.test(msg)) return "Um registro ligado a este aluno não foi encontrado no banco. Toque em 💾 Salvar de novo; se continuar, me avise.";
+  if(erroDuplicadoBanco(err)) return "Este cadastro já existe no banco e não consegui juntar automaticamente. Feche e abra o app e toque em 💾 Salvar de novo; se continuar, me avise.";
+  if(/fetch|network|failed to fetch|load failed|tempo esgotado|abort/i.test(msg)) return "Falha de conexão. Confira a internet e toque em 💾 Salvar de novo.";
+  if(/jwt|token.*expired|not authenticated|invalid.*session/i.test(msg)) return "Sua sessão de treinador expirou. Saia, entre de novo como treinador e toque em 💾 Salvar.";
+  if(faltaSchemaBanco(err,[])) return "Falta atualizar o banco para esta função. Me avise para eu te passar o arquivo certo; depois toque em 💾 Salvar de novo.";
+  return "Não consegui salvar no banco agora. Confira a internet e toque em 💾 Salvar de novo; se continuar, me avise.";
 }
 /* Só manda rodar o SQL quando o erro prova que falta coluna/tabela/função
    no banco (schema cache do PostgREST ou coluna inexistente). Permissão,
@@ -1399,7 +1511,7 @@ function faltaSchemaBanco(err, nomes){
   return (nomes||[]).some(n=>new RegExp(n+"[^.]*does not exist|does not exist[^.]*"+n,"i").test(msg));
 }
 async function ensureTrainer(){
-  if(!sb || !trainerUser) throw new Error("Você não está logado como treinador.");
+  if(!sb || !trainerUser) throw erroAmigavel("Você não está logado como treinador. Entre como treinador e toque em 💾 Salvar de novo.");
   const {error} = await sb.from("trainers").upsert({id:trainerUser.id, name:"Ruan Pescari", cref:"043464-G/PR"});
   if(error) throw error;
   return true;
@@ -1407,12 +1519,74 @@ async function ensureTrainer(){
 const syncStudentLocks={};
 async function syncStudent(st, opts){
   opts=opts||{};
-  if(st && (st.demo || st.deleted)) return false; // demonstração/excluído nunca vai ao banco
+  if(st && (st.demo || st.deleted || st.mergedInto)) return false; // demonstração/excluído/duplicada já juntada nunca vai ao banco
   if(st && syncStudentLocks[st.id]) return syncStudentLocks[st.id].then(()=>syncStudent(st,opts));
   const run=syncStudentInner(st,opts);
   if(st){ syncStudentLocks[st.id]=run; run.finally(()=>{ if(syncStudentLocks[st.id]===run) delete syncStudentLocks[st.id]; }); }
   return run;
 }
+
+/* Salva a linha do aluno reconciliando pelo código: se já existe aluno
+   com esse código no banco (ficha local perdeu o id, duplicada no
+   aparelho, salvou de outro aparelho), ADOTA esse registro e atualiza —
+   nunca tenta criar de novo e nunca duplica a aluna. Só cria quando não
+   existe ninguém com o código. Se a criação bater em duplicado por
+   corrida (outro salvamento no meio), busca de novo e atualiza. */
+function desligarTreinoRemoto(st){
+  (st.days||[]).forEach(d=>{ d.remoteId=null; (d.exercises||[]).forEach(e=>{ e.remoteId=null; }); });
+  st.knownDayIds=[]; st.knownExIds=[];
+}
+async function buscarAlunoPorCodigo(code){
+  const {data,error}=await sb.from("students").select("id,trainer_id,access_code").eq("access_code",code).limit(2);
+  if(error) throw error;
+  return (data&&data[0])||null;
+}
+async function salvarLinhaAluno(st, base){
+  juntarDuplicadasLocais(st);
+  if(st.code) st.code=codigoAluno(st);
+  base.access_code=st.code;
+  let dono=st.code?await buscarAlunoPorCodigo(st.code):null;
+  if(dono && dono.trainer_id && dono.trainer_id!==trainerUser.id)
+    throw erroAmigavel("Este código de acesso já está em uso por outro cadastro. Me avise para gerar um código novo para este aluno; o treino continua salvo neste aparelho.");
+  if(dono){
+    if(st.remoteId!==dono.id){
+      /* Ficha apontava para outro registro: os dias/exercícios dela são
+         daquele registro, então desliga os ids e casa de novo pelo nome
+         dentro do registro dono do código (o do convite da aluna). */
+      if(isUuid(st.remoteId)) desligarTreinoRemoto(st);
+      st.remoteId=dono.id;
+    }
+  } else if(isUuid(st.remoteId)){
+    const {data:existe,error}=await sb.from("students").select("id,trainer_id").eq("id",st.remoteId).limit(1);
+    if(error) throw error;
+    if(!existe||!existe.length){ st.remoteId=null; desligarTreinoRemoto(st); }
+    else if(existe[0].trainer_id&&existe[0].trainer_id!==trainerUser.id){ st.remoteId=null; desligarTreinoRemoto(st); }
+  }
+  const atualizar=async()=>{
+    const {data:upd,error}=await sb.from("students").update(base).eq("id",st.remoteId).select("id");
+    if(error) throw error;
+    if(!upd||!upd.length) throw erroAmigavel("Não encontrei este aluno no banco. Feche e abra o app e toque em 💾 Salvar de novo; se continuar, me avise.");
+  };
+  try{
+    if(isUuid(st.remoteId)) await atualizar();
+    else{
+      const {data,error}=await sb.from("students").insert(base).select("id").single();
+      if(error) throw error;
+      st.remoteId=data.id;
+    }
+  }catch(err){
+    if(!erroDuplicadoBanco(err)) throw err;
+    /* Corrida: alguém criou com esse código entre a busca e a gravação. */
+    dono=st.code?await buscarAlunoPorCodigo(st.code):null;
+    if(!dono||dono.id===st.remoteId)
+      throw erroAmigavel("Este código de acesso já está em uso por outro cadastro. Me avise para gerar um código novo para este aluno; o treino continua salvo neste aparelho.");
+    if(isUuid(st.remoteId)) desligarTreinoRemoto(st);
+    st.remoteId=dono.id;
+    await atualizar();
+  }
+  return st.remoteId;
+}
+
 async function syncStudentInner(st, opts){
   opts=opts||{};
   if(!st) return false;
@@ -1427,18 +1601,37 @@ async function syncStudentInner(st, opts){
     const base = {trainer_id:trainerUser.id, name:st.name, access_code:st.code,
       division_name:st.divisionName||"", plan:st.plan||"", due_date:st.dueDate||null,
       goal:st.goal||"", restrictions:st.restrictions||"", cycle_start:st.cycleStart||null};
-    if(isUuid(st.remoteId)){
-      const {data:upd,error} = await sb.from("students").update(base).eq("id", st.remoteId).select("id");
-      if(error) throw error;
-      if(!upd || !upd.length) throw new Error("aluno não encontrado no banco (pode ter sido excluído).");
-    } else {
-      const {data,error} = await sb.from("students").insert(base).select("id").single();
-      if(error) throw error;
-      st.remoteId = data.id;
-    }
-    // Dias e exercícios (upsert por remoteId; apaga os removidos)
-    const {data:remoteDays,error:rdErr} = await sb.from("workout_days").select("id").eq("student_id", st.remoteId);
+    await salvarLinhaAluno(st, base);
+    /* Dias e exercícios: casa pelo id do banco; ficha que perdeu os ids
+       casa pelo nome (e, com a mesma quantidade, pela posição — caso de
+       dia/exercício renomeado) para atualizar o que já existe em vez de
+       duplicar o treino. Id que não é deste aluno é desligado. Só apaga
+       do banco o que esta ficha já conhecia (knownDayIds/knownExIds):
+       dia que só existe no banco nunca some por um salvamento. */
+    const {data:remoteDays,error:rdErr} = await sb.from("workout_days").select("id,name,position").eq("student_id", st.remoteId).order("position");
     if(rdErr) throw rdErr;
+    const remoteDayIds=new Set((remoteDays||[]).map(d=>d.id));
+    let remoteExAll=[];
+    if(remoteDayIds.size){
+      const {data:exRows,error:exErr}=await sb.from("exercises").select("id,day_id,name,position").in("day_id",[...remoteDayIds]).order("position");
+      if(exErr) throw exErr;
+      remoteExAll=exRows||[];
+    }
+    const exDoDiaRemoto=dayId=>remoteExAll.filter(e=>e.day_id===dayId);
+    (st.days||[]).forEach(d=>{ if(isUuid(d.remoteId)&&!remoteDayIds.has(d.remoteId)){ d.remoteId=null; (d.exercises||[]).forEach(e=>{ e.remoteId=null; }); } });
+    const diasUsados=new Set((st.days||[]).filter(d=>isUuid(d.remoteId)).map(d=>d.remoteId));
+    (st.days||[]).forEach((d,di)=>{
+      if(isUuid(d.remoteId)) return;
+      let cand=(remoteDays||[]).find(r=>!diasUsados.has(r.id)&&normExName(r.name)===normExName(d.name));
+      if(!cand&&(remoteDays||[]).length===(st.days||[]).length){
+        const porPosicao=(remoteDays||[]).find(r=>!diasUsados.has(r.id)&&r.position===di);
+        if(porPosicao){
+          const nomes=new Set((d.exercises||[]).map(e=>normExName(e.name)));
+          if(!(d.exercises||[]).length||exDoDiaRemoto(porPosicao.id).some(e=>nomes.has(normExName(e.name)))) cand=porPosicao;
+        }
+      }
+      if(cand){ d.remoteId=cand.id; diasUsados.add(cand.id); }
+    });
     const keepDays = new Set();
     for(let di=0; di<st.days.length; di++){
       const day = st.days[di];
@@ -1452,8 +1645,17 @@ async function syncStudentInner(st, opts){
         day.remoteId = data.id;
       }
       keepDays.add(day.remoteId);
-      const {data:remoteEx,error:reErr} = await sb.from("exercises").select("id").eq("day_id", day.remoteId);
-      if(reErr) throw reErr;
+      const remoteEx=exDoDiaRemoto(day.remoteId);
+      const remoteExIds=new Set(remoteEx.map(e=>e.id));
+      (day.exercises||[]).forEach(e=>{ if(isUuid(e.remoteId)&&!remoteExIds.has(e.remoteId)) e.remoteId=null; });
+      const exUsados=new Set((day.exercises||[]).filter(e=>isUuid(e.remoteId)).map(e=>e.remoteId));
+      (day.exercises||[]).forEach((e,ei)=>{
+        if(isUuid(e.remoteId)) return;
+        let cand=remoteEx.find(r=>!exUsados.has(r.id)&&normExName(r.name)===normExName(e.name));
+        if(!cand&&remoteEx.length===(day.exercises||[]).length)
+          cand=remoteEx.find(r=>!exUsados.has(r.id)&&r.position===ei);
+        if(cand){ e.remoteId=cand.id; exUsados.add(cand.id); }
+      });
       const keepEx = new Set();
       for(let ei=0; ei<day.exercises.length; ei++){
         const e = day.exercises[ei];
@@ -1470,20 +1672,20 @@ async function syncStudentInner(st, opts){
         }
         keepEx.add(e.remoteId);
       }
-      for(const re of (remoteEx||[])) if(!keepEx.has(re.id) && (st.knownExIds||[]).includes(re.id)){ const {error:dErr}=await sb.from("exercises").delete().eq("id", re.id); if(dErr) throw dErr; }
+      for(const re of remoteEx) if(!keepEx.has(re.id) && (st.knownExIds||[]).includes(re.id)){ const {error:dErr}=await sb.from("exercises").delete().eq("id", re.id); if(dErr) throw dErr; }
     }
     for(const rd of (remoteDays||[])) if(!keepDays.has(rd.id) && (st.knownDayIds||[]).includes(rd.id)){ const {error:dErr}=await sb.from("workout_days").delete().eq("id", rd.id); if(dErr) throw dErr; }
     const weekRemote = (st.week||[]).map(entry=>{ if(isActiveRest(entry)) return {rest:"active",note:activeRestNote(entry)}; const d=st.days.find(x=>x.id===entry); return d && isUuid(d.remoteId) ? d.remoteId : null; });
     while(weekRemote.length<7) weekRemote.push(null);
     const {data:wUpd,error:wErr} = await sb.from("students").update({week_schedule:weekRemote.slice(0,7)}).eq("id", st.remoteId).select("id");
     if(wErr) throw wErr;
-    if(!wUpd || !wUpd.length) throw new Error("aluno não encontrado no banco ao salvar a semana.");
+    if(!wUpd || !wUpd.length) throw erroAmigavel("Não encontrei este aluno no banco ao salvar a semana. Toque em 💾 Salvar de novo; se continuar, me avise.");
     // Anamnese (coluna criada por supabase/avaliacoes.sql). Se ainda não rodou,
     // o resto já salvou: avisa sem marcar o aluno como não salvo.
     st.anamnesisSyncError="";
     if(st.anamnesis && Object.keys(st.anamnesis).length){
       const {data:aUpd,error:aErr0} = await sb.from("students").update({anamnesis:st.anamnesis}).eq("id", st.remoteId).select("id");
-      const aErr=aErr0 || (!aUpd||!aUpd.length ? new Error("aluno não encontrado no banco.") : null);
+      const aErr=aErr0 || (!aUpd||!aUpd.length ? erroAmigavel("não encontrei este aluno no banco. Toque em 💾 Salvar de novo.") : null);
       if(aErr){
         st.anamnesisSyncError=faltaSchemaBanco(aErr,["anamnesis"])
           ? "a anamnese não salvou: rode supabase/avaliacoes.sql no Supabase."
@@ -1495,7 +1697,7 @@ async function syncStudentInner(st, opts){
     st.billingSyncError="";
     if(st.billing && Object.keys(st.billing).length){
       const {data:bUpd,error:bErr0} = await sb.from("students").update({billing:st.billing}).eq("id", st.remoteId).select("id");
-      const bErr=bErr0 || (!bUpd||!bUpd.length ? new Error("aluno não encontrado no banco.") : null);
+      const bErr=bErr0 || (!bUpd||!bUpd.length ? erroAmigavel("não encontrei este aluno no banco. Toque em 💾 Salvar de novo.") : null);
       if(bErr){
         st.billingSyncError=faltaSchemaBanco(bErr,["billing"])
           ? "a cobrança não salvou: rode supabase/melhorias.sql no Supabase."
@@ -1558,7 +1760,7 @@ async function saveStudentToDb(st){
   if(studentSaveState(st)==="salvo" && !pendingCommentsOf(st).length){ toast("✅ "+st.name+" já está salvo no banco."); return true; }
   const pending=pendingAssessmentsOf(st);
   const okStudent=await syncStudent(st,{silent:true});
-  if(!okStudent){ render(); toast("⚠️ "+st.name+" NÃO salvou no banco: "+(st.syncError||"erro desconhecido")); return false; }
+  if(!okStudent){ render(); toast("⚠️ "+st.name+" NÃO salvou no banco: "+(st.syncError||"Confira a internet e toque em 💾 Salvar de novo.")); return false; }
   let failed=0, firstError="";
   for(const x of pending){
     const ok=await syncAssessment(st,x,{silent:true});
@@ -1657,13 +1859,19 @@ async function loadRemoteStudentsInner(){
     const {data:trainerRow}=await sb.from("trainers").select("whatsapp_group_url,division_templates").eq("id",trainerUser.id).maybeSingle();
     if(trainerRow){
       DB.settings=DB.settings||{};
-      if(trainerRow.whatsapp_group_url===""){ DB.settings.whatsappGroupUrl=""; DB.settings.whatsappGroupDisabled=true; }
-      else if(trainerRow.whatsapp_group_url){ DB.settings.whatsappGroupUrl=trainerRow.whatsapp_group_url; DB.settings.whatsappGroupDisabled=false; }
+      if(!DB.settings.whatsappDirty){
+        if(trainerRow.whatsapp_group_url===""){ DB.settings.whatsappGroupUrl=""; DB.settings.whatsappGroupDisabled=true; }
+        else if(trainerRow.whatsapp_group_url){ DB.settings.whatsappGroupUrl=trainerRow.whatsapp_group_url; DB.settings.whatsappGroupDisabled=false; }
+      }
       if(Array.isArray(trainerRow.division_templates) && trainerRow.division_templates.length && !DB.settings.divisionsDirty) DB.divisions=trainerRow.division_templates;
     }
   }catch(e){ console.warn("whatsappGroup load",e); }
+  /* Pendência local de divisão/grupo reenvia ao carregar, em vez de
+     ficar só neste aparelho para sempre. */
+  if(DB.settings&&DB.settings.divisionsDirty) syncDivisionTemplates();
+  if(DB.settings&&DB.settings.whatsappDirty) syncWhatsappGroup();
   const {data:students,error} = await sb.from("students").select("*").eq("trainer_id", trainerUser.id).order("created_at");
-  if(error){ toast("⚠️ Não carregou alunos do banco: "+error.message); return; }
+  if(error){ console.warn("loadRemoteStudents",error); toast("⚠️ Não carregou os alunos do banco agora; mantive os dados deste aparelho. Confira a internet e reabra o app."); return; }
   DB.students=DB.students.filter(x=>!x.demo); // demonstracao nunca entra no banco
   if(!students || !students.length){
     DB.students=DB.students.filter(x=>!isUuid(x.remoteId)); // excluído no banco some daqui também
@@ -1688,6 +1896,7 @@ async function loadRemoteStudentsInner(){
   const {data:exercises,error:exErr} = dayIds.length ? await fetchAllPaged(()=>sb.from("exercises").select("*").in("day_id", dayIds).order("position")) : {data:[],error:null};
   if(exErr){ toast("⚠️ Não carregou os exercícios do banco agora; mantive os dados deste aparelho."); return; }
   const localIdByRemote = {};
+  juntarTodasDuplicadasLocais(DB); // duplicada local junta antes de casar com o banco (registros não ficam órfãos)
   const localOnly = DB.students.filter(x=>!x.demo && !isUuid(x.remoteId) && !students.some(rs=>rs.access_code===x.code));
   /* Preserva o id local de cada aluno entre recarregamentos: gerar um id novo
      a cada polling fazia currentStudentId apontar para ninguém e a tela
@@ -2517,8 +2726,8 @@ function showWorkoutDone(st, day, sess, startedAt){
     <button class="btn primary big finish-done-ok" data-finish-close>${current?"Fechar":"Concluir sem responder"}</button>
   </div>`;
   document.body.appendChild(wrap);
-  let sent=false;
-  const send=()=>{ if(sent) return; sent=true; syncPreparedSession(st,sess); };
+  let sentEffort=undefined;
+  const send=()=>{ const atual=sessionEffort(sess); if(sentEffort===atual) return; sentEffort=atual; syncPreparedSession(st,sess); };
   const close=()=>{ send(); wrap.remove(); renderBackground(); };
   wrap.querySelectorAll("[data-finish-close]").forEach(b=>b.onclick=close);
   wrap.addEventListener("click",e=>{ if(e.target===wrap) close(); });
@@ -2713,7 +2922,8 @@ function traduzErroLogin(error){
     return "Muitas tentativas seguidas. Aguarde alguns minutos e tente novamente.";
   if(/fetch|network|failed to fetch|load failed/i.test(msg))
     return "Falha de conexão ao falar com o servidor. Confira sua internet, feche e abra o link de novo — se abriu pelo Instagram, abra no Safari/Chrome.";
-  return "Não entrou: "+msg;
+  if(/tempo esgotado/i.test(msg)) return "Tempo esgotado falando com o servidor. Confira sua internet e tente de novo.";
+  return "Não consegui entrar agora. Confira e-mail, senha e internet e tente de novo; se continuar, me avise.";
 }
 const comTimeout = (p, ms) => Promise.race([p, new Promise((_,rej)=>setTimeout(()=>rej(new Error("Tempo esgotado. Confira sua internet e tente de novo.")), ms))]);
 if(HAS_REMOTE){ const d=$("#demoBtn"); if(d) d.classList.add("hidden"); }
@@ -2906,7 +3116,9 @@ async function entrarComoAlunoInner(rawCode, viaConvite, attempt){
       console.warn("entrarComoAluno",e);
       abrirCodigoManual();
       const input=$("#studentCode"); if(input) input.value=code;
-      const causa = e && e.name==="AbortError" ? "tempo esgotado falando com o servidor" : (e && e.message ? e.message : String(e||"erro desconhecido"));
+      const causa = e && e.name==="AbortError" ? "tempo esgotado falando com o servidor"
+        : /fetch|network|load failed/i.test(String(e&&e.message||e)) ? "falha de conexão"
+        : "o servidor não respondeu como esperado";
       showLoginMsg("Não consegui abrir seu treino pelo convite ("+causa+"). Confira sua internet e toque em “Entrar no meu treino” — o código já está preenchido. Se continuar, mande um print desta tela ao Ruan.", "err");
       return false;
     }
@@ -2934,7 +3146,7 @@ async function oferecerFaceId(){
     if(!(await faceIdPlatformAvailable())) return;
     if(confirm("Quer entrar com Face ID da próxima vez?\n\nO app pede seu rosto/digital ao abrir neste aparelho. A senha continua valendo como reserva.")){
       try{ await enableFaceId(); toast("🔐 Face ID ativado neste aparelho."); }
-      catch(e){ toast("⚠️ Não ativou o Face ID aqui ("+(e&&e.message||e)+"). Você pode tentar em Mais → Face ID."); }
+      catch(e){ toast("⚠️ Não ativou o Face ID aqui. Você pode tentar de novo em Mais → Face ID, ou continuar com a senha."); }
     } else {
       try{ localStorage.setItem("metodoRfaceIdDeclined","1"); }catch(e){}
     }
@@ -3099,6 +3311,7 @@ async function syncWhatsappGroup(){
     const {data:upd,error}=await sb.from("trainers").update({whatsapp_group_url:whatsappGroupUrl()}).eq("id",trainerUser.id).select("id");
     if(!error && (!upd||!upd.length)) throw new Error("perfil do treinador não encontrado no banco.");
     if(error) throw error;
+    DB.settings=DB.settings||{}; DB.settings.whatsappDirty=false; save();
     return true;
   }catch(e){
     console.warn("whatsappGroup",e);
@@ -3128,7 +3341,7 @@ function bindWhatsappSettings(){
       toast("⚠️ Esse link não parece de grupo do WhatsApp (chat.whatsapp.com/...)."); return;
     }
     DB.settings=DB.settings||{}; DB.settings.whatsappGroupUrl=v;
-    DB.settings.whatsappGroupDisabled=!v; save(); render();
+    DB.settings.whatsappGroupDisabled=!v; DB.settings.whatsappDirty=true; save(); render();
     const ok=await syncWhatsappGroup();
     if(ok) toast(v?"💬 Grupo de dúvidas ativo para os alunos.":"Botão do grupo desativado.");
     render();
@@ -4483,7 +4696,7 @@ function bindFaceIdSettings(){
     }
     b.disabled=true;
     try{ await enableFaceId(); render(); toast("🔐 Face ID ativado neste aparelho."); }
-    catch(e){ b.disabled=false; toast("⚠️ Não ativou o Face ID aqui ("+(e&&e.message||e)+"). Continue com a senha/sessão lembrada."); }
+    catch(e){ b.disabled=false; toast("⚠️ Não ativou o Face ID aqui. Continue com a senha/sessão lembrada, ou tente de novo."); }
   };
 }
 function bindMais(){
@@ -4505,7 +4718,7 @@ async function syncDivisionTemplates(){
     const {data,error}=await sb.from("trainers").update({division_templates:DB.divisions}).eq("id",trainerUser.id).select("id");
     if(error) throw error;
     if(!data||!data.length) throw new Error("perfil não encontrado");
-    DB.settings.divisionsDirty=false; save(); return true;
+    DB.settings=DB.settings||{}; DB.settings.divisionsDirty=false; save(); return true;
   }catch(e){ console.warn("division_templates",e); return false; }
 }
 /* Divisões */
@@ -4522,10 +4735,15 @@ function bindDivisoes(){
     const d=DB.divisions.find(x=>x.id===b.dataset.renameDiv); if(!d) return;
     const n=prompt("Novo nome da divisão:", d.name); if(!n||!n.trim()) return;
     const old=d.name; d.name=n.trim();
-    DB.students.forEach(x=>{ if(x.divisionName===old) x.divisionName=d.name; });
+    const afetados=DB.students.filter(x=>x.divisionName===old);
+    afetados.forEach(x=>{ x.divisionName=d.name; });
     DB.settings=DB.settings||{}; DB.settings.divisionsDirty=true; save(); render();
     const ok=await syncDivisionTemplates();
-    toast(ok?"Divisão renomeada e salva.":"⚠️ Divisão renomeada só neste aparelho (não sincronizou).");
+    /* O nome da divisão também mora em cada aluno no banco: sem salvar
+       os alunos, o nome antigo voltava no próximo carregamento. */
+    let alunosOk=true;
+    for(const x of afetados){ if(!x.demo && !(await syncStudent(x,{silent:true}))) alunosOk=false; }
+    toast(ok&&alunosOk?"Divisão renomeada e salva.":"⚠️ Divisão renomeada só neste aparelho (não sincronizou). Toque em 💾 Salvar nos alunos afetados.");
   });
   document.querySelectorAll("[data-apply-div]").forEach(b=>b.onclick=()=>{
     const st=student(); if(!st) return toast("Adicione um aluno primeiro");
@@ -5659,10 +5877,12 @@ async function editarExercicioPrompt(st,e){
   e.reps=reps.trim()||e.reps;
   e.rest=Math.max(0,Math.min(600,parseInt(restRaw)||0));
   e.method=METHODS.includes(method.trim())?method.trim():(method.trim()||e.method);
-  e.video=safeHttpUrl(video); if(video.trim()&&!e.video) return toast("⚠️ Link de vídeo inválido — cole um link http/https completo.");
+  const videoNovo=safeHttpUrl(video), videoInvalido=!!(video.trim()&&!videoNovo);
+  if(!videoInvalido) e.video=videoNovo; // link ruim mantém o vídeo que já estava
   save(); render();
   const ok=await syncStudent(st,{silent:true});
-  toast(ok?"Exercício atualizado e salvo no banco ✓":"⚠️ Exercício atualizado só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."));
+  toast((ok?"Exercício atualizado e salvo no banco ✓":"⚠️ Exercício atualizado só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."))
+    +(videoInvalido?" O link novo era inválido, então mantive o vídeo anterior.":""));
   if(e.video) oferecerSalvarNaBiblioteca(e.name, e.group, e.video);
 }
 function bindExecucao(st,day){
@@ -5732,7 +5952,7 @@ function bindExecucao(st,day){
       }
     }
     if(si===undefined) return toast("Informe as repetições da série");
-    const load=parseFloat(get("load",si)), reps=parseInt(get("reps",si)), rir=null;
+    const loadRaw=get("load",si).trim(), load=loadRaw===""?0:parseFloat(loadRaw.replace(",",".")), reps=parseInt(get("reps",si)), rir=null; // carga vazia = peso corporal (0)
     if(!(reps>0&&reps<=1000)) return toast("Repetições inválidas: informe um número maior que zero.");
     if(!(load>=0&&load<=2000)) return toast("Carga inválida: informe 0 ou mais (kg).");
     const prevBest=Math.max(0,...DB.logs.filter(l=>l.studentId===st.id&&normExName(l.exerciseName)===normExName(e.name)&&l.date!==todayISO()).map(l=>l.load||0));
@@ -5930,10 +6150,12 @@ function bindTreino(){
     novo.reps=reps.trim()||"8-12";
     novo.rest=Math.max(0,Math.min(600,parseInt(restRaw)||0));
     novo.method=METHODS.includes(method.trim())?method.trim():(method.trim()||"Séries fixas");
-    novo.video=safeHttpUrl(video); if(video.trim()&&!novo.video) return toast("⚠️ Link de vídeo inválido — cole um link http/https completo.");
+    novo.video=safeHttpUrl(video);
+    const videoInvalido=!!(video.trim()&&!novo.video); // link ruim não descarta o exercício inteiro
     targetDay.exercises.push(novo); save(); render();
     const ok=await syncStudent(st,{silent:true});
-    toast(ok?"Exercício acrescentado e salvo ✓":"⚠️ Exercício acrescentado só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."));
+    toast((ok?"Exercício acrescentado e salvo ✓":"⚠️ Exercício acrescentado só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."))
+      +(videoInvalido?" O link do vídeo era inválido e ficou sem vídeo — cole um link completo no exercício.":""));
     if(novo.video) oferecerSalvarNaBiblioteca(novo.name, novo.group, novo.video);
   };
   document.querySelectorAll("[data-toggle-plan-day]").forEach(b=>b.onclick=()=>{
@@ -5998,7 +6220,7 @@ function bindTreino(){
         return;
       }
       const get=f=>card.querySelector(`[data-f="${f}"][data-si="${si}"]`).value;
-      const load=parseFloat(get("load")), reps=parseInt(get("reps")), rir=null;
+      const loadRaw=get("load").trim(), load=loadRaw===""?0:parseFloat(loadRaw.replace(",",".")), reps=parseInt(get("reps")), rir=null; // carga vazia = peso corporal (0)
       if(!(load>=0&&load<=2000)) return toast("Carga inválida: informe 0 ou mais (kg).");
       if(!(reps>=0&&reps<=1000)) return toast("Repetições inválidas.");
       const existing=DB.logs.find(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()&&l.setIndex===si);
@@ -6191,7 +6413,7 @@ function traduzErroChat(err){
     return "Chat ainda não ativado no banco: rode o arquivo supabase/chat.sql no SQL Editor do Supabase e reabra o chat.";
   if(/fetch|network|failed to fetch|load failed|tempo esgotado/i.test(msg))
     return "Falha de conexão ao carregar o chat. Confira a internet e reabra o chat.";
-  return "Não carregou o chat: "+msg;
+  return "Não carregou o chat agora. Confira a internet e reabra o chat; se continuar, me avise.";
 }
 async function refreshChat(st, force){
   if(!st || !sb || !session) return false;
