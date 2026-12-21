@@ -285,6 +285,23 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .ex-options-panel .ex-tools{margin:4px 0}
 .ex-options-panel .swap-panel{border:none;padding:0;margin:4px 0 0;background:transparent}
 
+/* Menu de cada treino/dia (⋮): folha inferior limpa, só treinador */
+.day-chip-wrap{display:flex;flex:1 1 160px;gap:6px;align-items:stretch}
+.day-chip-wrap .day-chip{flex:1 1 auto}
+.day-menu-btn{flex:0 0 auto;width:42px;min-height:42px;padding:9px 0;font-size:1.3rem;font-weight:900;line-height:1;color:var(--gold)}
+.day-panel-head{align-items:flex-start;gap:8px;flex-wrap:nowrap}
+.day-panel-head .day-name-input{flex:1 1 auto;width:auto}
+.day-menu-overlay{position:fixed;inset:0;z-index:30;background:rgba(3,10,22,.72);display:flex;align-items:flex-end;justify-content:center}
+.day-menu-sheet{width:100%;max-width:560px;max-height:88vh;overflow:auto;background:var(--card);border:1px solid var(--gold);border-bottom:0;border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px #000a}
+.day-menu-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px}
+.day-menu-head strong{font-size:1.15rem}
+.day-menu-item{display:block;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);color:var(--text);font-size:1rem;font-weight:700;padding:15px 4px;cursor:pointer}
+.day-menu-item.danger{color:#ffb3b3}
+.day-menu-panel{padding:2px 0 12px}
+.day-menu-panel label{margin:7px 0}
+.copy-actions{display:grid;gap:8px;margin:8px 0}
+.copy-actions .btn,.day-menu-action{width:100%;padding:12px}
+
 .method-badge{flex:0 1 auto;border:1px solid var(--gold);color:var(--gold);border-radius:999px;
   padding:4px 10px;font-size:.78rem;font-weight:800;white-space:nowrap}
 .ex-head{flex-wrap:wrap;align-items:center;gap:7px}
@@ -436,7 +453,6 @@ body.pdf-open{overflow:hidden}
 .lib-upload-bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin:12px 0 8px}
 .lib-upload-bar span{display:block;height:100%;width:40%;border-radius:99px;background:var(--gold);animation:libUploadSlide 1.1s ease-in-out infinite alternate}
 @keyframes libUploadSlide{from{margin-left:0}to{margin-left:60%}}
-
 </style>
 </head>
 <body>
@@ -505,7 +521,6 @@ window.METODO_R_CONFIG = {
   whatsappGroupUrl: "https://chat.whatsapp.com/FmzvDctqtqR26RibWSjPdd?s=cl&p=i&iam=2",
   vapidPublicKey: "" // push com app fechado: cole a chave pública VAPID (ver README)
 };
-
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -2414,9 +2429,198 @@ function divisionBadge(st){
 }
 function exerciseOptionsButton(e){
   if(!isTrainer()) return "";
-  return `<button class="btn small ex-options-btn" data-ex-options aria-expanded="false" aria-label="Opções de ${esc(e.name)}: sequência, descanso e substituir" title="Sequência, descanso e substituir">⋮</button>`;
+  return `<button class="btn small ex-options-btn" data-ex-options aria-expanded="false" aria-label="Opções de ${esc(e.name)}: sequência, descanso, substituir e copiar treino" title="Sequência, descanso, substituir e copiar treino">⋮</button>`;
 }
-function exerciseQuickTools(e,i,total){
+/* ---------- Copiar treino (painel ⋮, só treinador, estilo PersonalGO) ----------
+   Duplicar o treino atual neste aluno, copiar este treino para outro aluno
+   ou trazer um treino de outro aluno para cá (novo dia ou substituindo o
+   atual, com confirmação). Cópia leva exercícios/ordem/séries/reps/descanso/
+   método/vídeo com ids novos; registros de carga NÃO são copiados e o dia
+   novo entra fora da rotina da semana, até o treinador atribuir o dia. */
+function cloneExerciseForCopy(e){
+  const c=JSON.parse(JSON.stringify(e||{}));
+  c.id=uid(); delete c.remoteId;
+  return c;
+}
+function uniqueDayNameForCopy(st, base){
+  const names=new Set((st.days||[]).map(d=>String(d.name||"").trim().toLowerCase()));
+  if(!names.has(base.trim().toLowerCase())) return base;
+  let n=2, candidate=base+" (cópia)";
+  while(names.has(candidate.trim().toLowerCase())){ n++; candidate=base+" (cópia "+n+")"; }
+  return candidate;
+}
+function cloneDayForCopy(day, destSt, forceCopySuffix){
+  const base=String(day.name||"Treino").trim()||"Treino";
+  let name;
+  if(forceCopySuffix){
+    const names=new Set((destSt.days||[]).map(d=>String(d.name||"").trim().toLowerCase()));
+    name=base+" (cópia)";
+    for(let n=2; names.has(name.trim().toLowerCase()); n++) name=base+" (cópia "+n+")";
+  } else {
+    name=uniqueDayNameForCopy(destSt, base);
+  }
+  return {id:uid(), name, exercises:(day.exercises||[]).map(cloneExerciseForCopy)};
+}
+function finishCopyWorkout(targetSt, showDay, msg){
+  formDirty=false;
+  execState=null;
+  currentTab="treino";
+  planViewMode="dia";
+  currentStudentId=targetSt.id;
+  selectedDayIdx=Math.max(0, targetSt.days.findIndex(d=>d.id===showDay.id));
+  const sheet=$("#dayMenuSheet"); if(sheet) sheet.remove();
+  save(); render();
+  const c=$("#dayCard"); if(c) c.scrollIntoView({behavior:"smooth",block:"start"});
+  toast(msg);
+  syncStudent(targetSt,{silent:true}).then(ok=>{
+    if(!ok) toast("⚠️ Cópia salva neste aparelho, mas não sincronizou: "+(targetSt.syncError||"toque em 💾 Salvar no aluno."));
+  });
+}
+function bindCopyWorkout(panel, st, day){
+  if(!panel || !isTrainer() || !st || !day) return;
+  const box=(panel.matches && panel.matches("[data-copy-workout]")) ? panel : panel.querySelector("[data-copy-workout]");
+  if(!box || box.dataset.copyBound) return;
+  box.dataset.copyBound="1";
+  const finishCopy=finishCopyWorkout;
+  const here=box.querySelector("[data-copy-here]");
+  if(here) here.onclick=()=>{
+    if(!(day.exercises||[]).length) return toast("Este treino está sem exercícios — nada para duplicar.");
+    const novo=cloneDayForCopy(day, st, true);
+    st.days.push(novo);
+    finishCopy(st, novo, "📋 Treino duplicado para "+st.name+": “"+novo.name+"” ("+novo.exercises.length+" exercícios), fora da rotina da semana.");
+  };
+  const destSel=box.querySelector("[data-copy-dest-student]");
+  const toBtn=box.querySelector("[data-copy-to]");
+  if(toBtn) toBtn.onclick=()=>{
+    if(!(day.exercises||[]).length) return toast("Este treino está sem exercícios — nada para copiar.");
+    const dest=DB.students.find(s=>s.id===(destSel&&destSel.value));
+    if(!dest) return toast("Escolha o aluno que vai receber este treino.");
+    const novo=cloneDayForCopy(day, dest, false);
+    dest.days.push(novo);
+    finishCopy(dest, novo, "📋 Treino “"+day.name+"” copiado para "+dest.name+" como novo dia (“"+novo.name+"”), fora da rotina da semana.");
+  };
+  const srcSel=box.querySelector("[data-copy-src-student]");
+  const srcDaySel=box.querySelector("[data-copy-src-day]");
+  const addBtn=box.querySelector("[data-copy-from-add]");
+  const replaceBtn=box.querySelector("[data-copy-from-replace]");
+  const srcStudent=()=>DB.students.find(s=>s.id===(srcSel&&srcSel.value));
+  const srcDay=()=>{ const s=srcStudent(); return s ? (s.days||[]).find(d=>d.id===(srcDaySel&&srcDaySel.value)) : null; };
+  const fillSrcDays=()=>{
+    const s=srcStudent();
+    if(!srcDaySel) return;
+    srcDaySel.innerHTML=s && (s.days||[]).length
+      ? s.days.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} (${(d.exercises||[]).length} exercício(s))</option>`).join("")
+      : `<option value="">Sem treino para copiar</option>`;
+    const semTreino=!s || !(s.days||[]).length;
+    if(addBtn) addBtn.disabled=semTreino;
+    if(replaceBtn) replaceBtn.disabled=semTreino;
+  };
+  if(srcSel) srcSel.onchange=fillSrcDays;
+  fillSrcDays();
+  if(addBtn) addBtn.onclick=()=>{
+    const s=srcStudent(), d=srcDay();
+    if(!s || !d) return toast("Esse aluno ainda não tem treino para copiar.");
+    if(!(d.exercises||[]).length) return toast("O treino “"+d.name+"” de "+s.name+" está sem exercícios.");
+    const novo=cloneDayForCopy(d, st, false);
+    st.days.push(novo);
+    finishCopy(st, novo, "📋 Treino “"+d.name+"” de "+s.name+" copiado para "+st.name+" como novo dia (“"+novo.name+"”), fora da rotina da semana.");
+  };
+  if(replaceBtn) replaceBtn.onclick=()=>{
+    const s=srcStudent(), d=srcDay();
+    if(!s || !d) return toast("Esse aluno ainda não tem treino para copiar.");
+    if(!(d.exercises||[]).length) return toast("O treino “"+d.name+"” de "+s.name+" está sem exercícios.");
+    if(!confirm("Substituir o treino “"+day.name+"” de "+st.name+" pelos "+d.exercises.length+" exercício(s) de “"+d.name+"” ("+s.name+")?\n\nOs exercícios atuais saem do planejamento. Registros de carga antigos, avaliações, plano e rotina da semana continuam guardados.")) return;
+    day.name=d.name;
+    day.exercises=(d.exercises||[]).map(cloneExerciseForCopy);
+    finishCopy(st, day, "📋 Treino de "+st.name+" substituído por “"+d.name+"” de "+s.name+" ("+day.exercises.length+" exercícios). Rotina da semana mantida.");
+  };
+}
+function dayMenuButton(day, idx){
+  if(!isTrainer() || !day) return "";
+  return `<button class="btn small day-menu-btn" data-day-menu-idx="${idx}" aria-label="Opções do treino ${esc(day.name)}: duplicar, copiar e remover" title="Duplicar, copiar ou remover este treino">⋮</button>`;
+}
+/* Menu do treino/dia (⋮ em cada treino, só treinador): folha inferior limpa
+   com duplicar, copiar para outro aluno, trazer de outro aluno e remover. */
+function openDayMenu(st, day){
+  if(!isTrainer() || !st || !day) return;
+  const old=$("#dayMenuSheet"); if(old) old.remove();
+  const others=DB.students.filter(s=>s.id!==st.id);
+  const srcFirst=others.find(s=>(s.days||[]).length) || others[0] || null;
+  const studentOptions=(selectedId)=>others.map(s=>
+    `<option value="${esc(s.id)}" ${s.id===selectedId?"selected":""}>${esc(s.name)}${(s.days||[]).length?" · "+s.days.length+" treino(s)":" · sem treino"}</option>`).join("");
+  const srcDayOptions=srcFirst && (srcFirst.days||[]).length
+    ? srcFirst.days.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} (${(d.exercises||[]).length} exercício(s))</option>`).join("")
+    : `<option value="">Sem treino para copiar</option>`;
+  const semOutros=`<p class="muted swap-note">Nenhum outro aluno cadastrado ainda — cadastre outro aluno para copiar treinos entre eles.</p>`;
+  const wrap=document.createElement("div");
+  wrap.id="dayMenuSheet";
+  wrap.className="day-menu-overlay";
+  wrap.innerHTML=`<div class="day-menu-sheet" role="dialog" aria-modal="true" aria-label="Opções do treino ${esc(day.name)}">
+    <div class="day-menu-head">
+      <div><strong>${esc(day.name)}</strong><br><small class="muted">${esc(st.name)} · ${(day.exercises||[]).length} exercício(s)</small></div>
+      <button class="btn small ghost" data-day-menu-close aria-label="Fechar menu do treino">✕</button>
+    </div>
+    <div data-copy-workout>
+      <button class="day-menu-item" data-copy-here>📋 Duplicar este treino</button>
+      <button class="day-menu-item" data-toggle-copy-to aria-expanded="false">👥 Copiar para outro aluno</button>
+      <div class="day-menu-panel hidden" data-copy-to-panel>
+        ${others.length?`<label>Aluno que vai receber
+          <select data-copy-dest-student aria-label="Aluno que vai receber este treino">${studentOptions(others[0].id)}</select></label>
+        <button class="btn small primary day-menu-action" data-copy-to>📋 Copiar para o aluno escolhido</button>`:semOutros}
+      </div>
+      <button class="day-menu-item" data-toggle-copy-from aria-expanded="false">📥 Copiar treino de outro aluno para cá</button>
+      <div class="day-menu-panel hidden" data-copy-from-panel>
+        ${others.length?`<label>Aluno de origem
+          <select data-copy-src-student aria-label="Aluno de origem do treino">${studentOptions(srcFirst.id)}</select></label>
+        <label>Treino dele
+          <select data-copy-src-day aria-label="Treino do outro aluno">${srcDayOptions}</select></label>
+        <div class="copy-actions">
+          <button class="btn small primary" data-copy-from-add>➕ Adicionar como novo dia</button>
+          <button class="btn small danger" data-copy-from-replace>⇄ Substituir este treino</button>
+        </div>`:semOutros}
+      </div>
+      <button class="day-menu-item danger" data-day-remove>🗑️ Remover este treino</button>
+      <p class="muted swap-note">Cópia leva exercícios, séries, reps, descanso, método e vídeo — sem registros de carga. Dia novo entra fora da rotina da semana: atribua o dia na programação quando quiser.</p>
+    </div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const close=()=>{ wrap.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey=ev=>{ if(ev.key==="Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  wrap.addEventListener("click",ev=>{ if(ev.target===wrap) close(); });
+  wrap.querySelector("[data-day-menu-close]").onclick=close;
+  const toggle=(btnSel,panelSel)=>{
+    const btn=wrap.querySelector(btnSel), panel=wrap.querySelector(panelSel);
+    if(btn && panel) btn.onclick=()=>{
+      const abrir=panel.classList.contains("hidden");
+      wrap.querySelectorAll(".day-menu-panel").forEach(p=>p.classList.add("hidden"));
+      wrap.querySelectorAll("[data-toggle-copy-to],[data-toggle-copy-from]").forEach(b=>b.setAttribute("aria-expanded","false"));
+      if(abrir){ panel.classList.remove("hidden"); btn.setAttribute("aria-expanded","true"); }
+    };
+  };
+  toggle("[data-toggle-copy-to]","[data-copy-to-panel]");
+  toggle("[data-toggle-copy-from]","[data-copy-from-panel]");
+  bindCopyWorkout(wrap, st, day);
+  const removeBtn=wrap.querySelector("[data-day-remove]");
+  if(removeBtn) removeBtn.onclick=()=>{
+    if(!confirm("Remover o treino “"+day.name+"” de "+st.name+"?\n\nEle sai do planejamento e da rotina da semana. Registros de carga antigos, avaliações e plano continuam guardados.")) return;
+    const idx=st.days.findIndex(d=>d.id===day.id);
+    const selectedId=st.days[selectedDayIdx] ? st.days[selectedDayIdx].id : null;
+    st.days=st.days.filter(d=>d.id!==day.id);
+    st.week=(st.week||[]).map(id=>id===day.id?null:id);
+    if(execState && execState.dayId===day.id) execState=null;
+    const keptIdx=selectedId && selectedId!==day.id ? st.days.findIndex(d=>d.id===selectedId) : -1;
+    selectedDayIdx=st.days.length?(keptIdx>=0?keptIdx:Math.max(0,Math.min(idx,st.days.length-1))):null;
+    formDirty=false;
+    close();
+    save(); render();
+    toast("🗑️ Treino “"+day.name+"” removido de "+st.name+".");
+    syncStudent(st,{silent:true}).then(ok=>{
+      if(!ok) toast("⚠️ Remoção salva neste aparelho, mas não sincronizou: "+(st.syncError||"toque em 💾 Salvar no aluno."));
+    });
+  };
+}
+function exerciseQuickTools(e,i,total,st,day){
   if(!isTrainer()) return "";
   const pos=(typeof i==="number" && total)?` · ${i+1}º de ${total}`:"";
   return `<div class="ex-options-panel hidden" data-ex-options-panel aria-label="Opções de ${esc(e.name)}">
@@ -2456,6 +2660,13 @@ function exerciseQuickTools(e,i,total){
         </div>
       </div>
     </div>
+    ${st&&day?`<div class="ex-opt-section">
+      <span class="ex-opt-title">📋 Copiar treino</span>
+      <div class="copy-actions">
+        <button class="btn small" data-open-day-menu>📋 Duplicar / copiar este treino…</button>
+      </div>
+      <p class="muted swap-note">Abre o menu do treino “${esc(day.name)}”: duplicar, copiar para outro aluno ou trazer de outro aluno.</p>
+    </div>`:""}
   </div>`;
 }
 /* ---------- PDF do planejamento (funciona no iPhone) ----------
@@ -2619,7 +2830,7 @@ function viewTreino(){
       </div>
     </details>`:""}
     ${profileShortcuts(st,"treino")}
-    ${st.days.length && (!isTrainer()||planViewMode==="dia")?`<div class="day-chips" role="tablist" aria-label="Treinos separados por dia">${st.days.map((d,i)=>`<button class="btn day-chip ${i===selectedDayIdx?"active":""}" data-day-chip="${i}" role="tab" aria-selected="${i===selectedDayIdx}"><strong>${esc(d.name)}</strong>${st.week.includes(d.id)?`<small>${WEEKDAYS.filter((w,wi)=>st.week[wi]===d.id).join(", ")}</small>`:""}</button>`).join("")}</div>`
+    ${st.days.length && (!isTrainer()||planViewMode==="dia")?`<div class="day-chips" role="tablist" aria-label="Treinos separados por dia">${st.days.map((d,i)=>`<span class="day-chip-wrap"><button class="btn day-chip ${i===selectedDayIdx?"active":""}" data-day-chip="${i}" role="tab" aria-selected="${i===selectedDayIdx}"><strong>${esc(d.name)}</strong>${st.week.includes(d.id)?`<small>${WEEKDAYS.filter((w,wi)=>st.week[wi]===d.id).join(", ")}</small>`:""}</button>${dayMenuButton(d,i)}</span>`).join("")}</div>`
     :st.days.length?"":`<div class="empty-plan"><h3>Sem planejamento ainda</h3>
       ${isTrainer()?`<button class="btn primary big-action" id="emptyDivision">📋 Escolher divisão pronta</button>
       <button class="btn big-action" id="emptyAddDay">➕ Criar primeiro dia</button>`:""}</div>`}
@@ -2632,7 +2843,7 @@ function viewTreino(){
     </details>
   </div>
   ${isTrainer()&&planViewMode==="completo"&&st.days.length?viewPlanejamentoCompleto(st)
-  :day?`<div class="card day-panel" id="dayCard">${divisionBadge(st)}${isTrainer()?`<input class="day-name-input" data-plan-day-name="${selectedDayIdx}" value="${esc(day.name)}" aria-label="Nome do treino (editável)" title="Nome do treino — toque para editar">`:`<h2>${esc(day.name)}</h2>`}
+  :day?`<div class="card day-panel" id="dayCard">${divisionBadge(st)}${isTrainer()?`<div class="row day-panel-head"><input class="day-name-input" data-plan-day-name="${selectedDayIdx}" value="${esc(day.name)}" aria-label="Nome do treino (editável)" title="Nome do treino — toque para editar">${dayMenuButton(day,selectedDayIdx)}</div>`:`<h2>${esc(day.name)}</h2>`}
     <button class="btn primary big exec-start" id="startExec">▶️ Executar treino</button>
     <div id="exList">${day.exercises.map((e,i)=>exerciseCard(st,day,e,i)).join("")||'<p class="muted">Sem exercícios neste dia.</p>'}</div>
     ${isTrainer()?`<button class="btn" id="addExercise">➕ Acrescentar exercício</button>`:""}
@@ -2659,7 +2870,7 @@ function planExerciseRow(st,day,e,i){
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small evo-open-btn" data-evo-ex="${esc(e.name)}" aria-label="Evolução de ${esc(e.name)}" title="Ver gráficos de evolução deste exercício">📈</button><button class="btn small exec-open-btn" data-exec-ex="${i}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${esc(e.group)} · ${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s</p>
-    ${exerciseQuickTools(e,i,day.exercises.length)}
+    ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
     ${videoLinkRow(e)}
     <details class="more"><summary>Mais opções</summary><div class="row">
       <button class="btn small danger" data-remove-ex>Retirar</button>
@@ -2689,6 +2900,7 @@ function viewPlanejamentoCompleto(st){
         <span class="plan-day-num">${di+1}.</span>
         <input class="plan-day-name" data-plan-day-name="${di}" value="${esc(d.name)}" aria-label="Nome do dia ${di+1} (editável)" title="Nome do dia — toque para editar">
         <span class="badge">${d.exercises.length} exercício(s) · ${daySets} séries${weekDays?" · "+weekDays:""}</span>
+        ${dayMenuButton(d,di)}
         ${collapsed?"":`<button class="btn small primary" data-add-ex-plan="${di}">➕ Exercício</button>`}
       </div>
       ${collapsed?"":`<div class="plan-day-body">${d.exercises.map((e,i)=>planExerciseRow(st,d,e,i)).join("")||'<p class="muted">Sem exercícios neste dia.</p>'}</div>`}
@@ -2716,7 +2928,7 @@ function exerciseCard(st,day,e,i){
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small evo-open-btn" data-evo-ex="${esc(e.name)}" aria-label="Evolução de ${esc(e.name)}" title="Ver gráficos de evolução deste exercício">📈</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s${last?` · última: ${last.load} kg × ${last.reps}`:""}${vl?` · volume load hoje: <strong>${vl} kg</strong>`:""}</p>
-    ${exerciseQuickTools(e,i,day.exercises.length)}
+    ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
     ${videoLinkRow(e)}
     ${e.video && !isDirectVideo(e.video)?`<details class="more video-details"><summary>▶️ Assistir execução</summary>${videoEmbed(e.video)}</details>`:""}
     ${Array.from({length:e.sets},(_,si)=>{
@@ -2815,7 +3027,7 @@ function viewExecucao(st,day){
           <button class="btn small" data-exec-seq-up="${i}" ${i===0?"disabled":""} aria-label="Subir ${esc(x.name)}">↑</button>
           <button class="btn small" data-exec-seq-down="${i}" ${i===total-1?"disabled":""} aria-label="Descer ${esc(x.name)}">↓</button>
         </div>`).join("")}</div>
-      </div>`+exerciseQuickTools(e,idx,total).replace("ex-options-panel hidden","ex-options-panel"):`<div class="ex-options-panel exec-student-opts">
+      </div>`+exerciseQuickTools(e,idx,total,st,day).replace("ex-options-panel hidden","ex-options-panel"):`<div class="ex-options-panel exec-student-opts">
         <div class="ex-opt-section"><span class="ex-opt-title">🏋️ Técnica avançada (método)</span>
           <p class="exec-opt-info">${esc(e.method||"Séries fixas")}</p></div>
         <div class="ex-opt-section"><span class="ex-opt-title">⏱ Descanso entre séries</span>
@@ -2976,6 +3188,8 @@ function bindExecucao(st,day){
       oferecerSalvarNaBiblioteca(e.name, e.group, e.video);
       save(); render(); syncStudent(st); toast("Exercício atualizado e sincronizando ✓");
     };
+    const openDayMenuBtn=optsPanel.querySelector("[data-open-day-menu]");
+    if(openDayMenuBtn) openDayMenuBtn.onclick=()=>openDayMenu(st,day);
   }
   const send=document.querySelector("[data-exec-send-comment]");
   if(send) send.onclick=()=>{
@@ -3012,6 +3226,12 @@ function bindTreino(){
   const editDivision=$("#editDivision"); if(editDivision) editDivision.onclick=irDivisoes;
   const emptyDivision=$("#emptyDivision"); if(emptyDivision) emptyDivision.onclick=irDivisoes;
   document.querySelectorAll("[data-day-chip]").forEach(b=>b.onclick=()=>{selectedDayIdx=+b.dataset.dayChip;render();const c=$("#dayCard"); if(c) c.scrollIntoView({behavior:"smooth",block:"start"});});
+  /* ⋮ de cada treino/dia: lista de dias, topo do dia e Planejamento completo */
+  document.querySelectorAll("[data-day-menu-idx]").forEach(b=>b.onclick=ev=>{
+    ev.stopPropagation();
+    const d=st.days[+b.dataset.dayMenuIdx];
+    if(d) openDayMenu(st,d);
+  });
   const inviteTop=$("#inviteStudentTop"); if(inviteTop) inviteTop.onclick=()=>enviarConvite(st);
   const editTop=$("#editExercisesTop"); if(editTop) editTop.onclick=()=>{
     if(!st.days.length){ toast("Primeiro escolha uma divisão ou crie um dia de treino."); return; }
@@ -3178,6 +3398,8 @@ function bindTreino(){
         }
       };
     }
+    const openDayMenuBtn=card.querySelector("[data-open-day-menu]");
+    if(openDayMenuBtn) openDayMenuBtn.onclick=()=>openDayMenu(st,cardDay);
     /* Método utilizado: trocar no painel atualiza o selo ao lado do exercício */
     const methodSel=card.querySelector("[data-method-select]");
     if(methodSel) methodSel.onchange=()=>{
@@ -4063,7 +4285,6 @@ function bindAcomp(){
   }
   if(codeSalvo && !session) entrarAluno(codeSalvo);
 })();
-
 </script>
 </body>
 </html>
