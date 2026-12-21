@@ -938,6 +938,7 @@ let execState = null;
 let execCommentPrefill = "";
 let progressoExercicio = null;
 let evoMetric = "volume"; // volume | maximo | medio | minimo | tempo
+let bodyMetric = "weight"; // weight | bodyFat | leanMass | fatMass | waist (Evolução corporal: 1 gráfico)
 let evoPeriod = "ultimos"; // ultimos | 30 | 90 | tudo
 let evoSelectedDate = null; // exercício selecionado na aba Evolução (nome) // modo execução: {dayId, idx, tab:"series"|"comentarios"} // treinador: "dia" (abas por divisão) | "completo" (todos os dias juntos)
 let collapsedPlanDays = new Set(); // planejamento completo: dias minimizados (chave alunoId:diaId)
@@ -3221,7 +3222,7 @@ function markPaid(st){
 function billingCardHtml(st){
   const b=billingOf(st), s=billingStatus(st);
   if(isTrainer()){
-    return `<details class="card section" open><summary>💳 Plano e cobrança · ${esc(s.label)}</summary>
+    return `<details class="card section" data-billing-card><summary>💳 Plano e cobrança · ${esc(s.label)}</summary>
     <div class="grid">
       <label>Plano<input id="plan" value="${esc(st.plan)}" placeholder="Ex.: Online mensal"></label>
       <label>Valor (R$)<input id="billAmount" inputmode="decimal" value="${esc(b.amount)}" placeholder="Ex.: 200"></label>
@@ -3243,14 +3244,16 @@ function billingCardHtml(st){
     </details>`;
   }
   if(!st.plan && !st.dueDate && !b.startDate) return "";
-  return `<div class="card billing-card">
-    <h2>💳 Meu plano</h2>
-    <p>${esc(st.plan||"Método R")}${b.amount?" · R$ "+esc(b.amount):""}<br>
+  const planoInner=`<p>${esc(st.plan||"Método R")}${b.amount?" · R$ "+esc(b.amount):""}<br>
     ${b.startDate?"Começo: <strong>"+dataBR2(b.startDate)+"</strong> · ":""}Vencimento: <strong>${st.dueDate?dataBR2(st.dueDate):"—"}</strong><br>
     <strong class="due-${s.key}">${esc(s.label)}</strong></p>
     ${payLinkFor(st)?`<a class="btn primary big pay-btn" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Pagar agora (Pix/cartão)</a>
-    <p class="muted">Pagou? Me manda o comprovante no chat que eu renovo seu vencimento.</p>`:""}
-  </div>`;
+    <p class="muted">Pagou? Me manda o comprovante no chat que eu renovo seu vencimento.</p>`:""}`;
+  /* Destaque só faltando 7 dias ou vencido; antes disso, recolhido
+     (a aluna ainda abre e paga adiantado se quiser). */
+  if(s.days!==null && s.days<=7)
+    return `<div class="card billing-card billing-urgent" data-billing-card><h2>💳 Meu plano</h2>${planoInner}</div>`;
+  return `<details class="card section" data-billing-card><summary>💳 Meu plano · ${esc(s.label)}</summary>${planoInner}</details>`;
 }
 function bindBilling(st){
   const sp=$("#savePlan");
@@ -3669,7 +3672,7 @@ function photosCardHtml(st){
   </div>`;
 }
 function bindPhotos(st){
-  /* Sem ids: o card aparece no Check-in e na Evolução; cada card liga
+  /* Sem ids: o card aparece só no Check-in; cada card liga
      o próprio botão da galeria e a própria data. Sem capture: o
      celular abre a galeria (e oferece câmera se a pessoa quiser). */
   document.querySelectorAll("[data-photos-card]").forEach(card=>{
@@ -4286,7 +4289,7 @@ function render(){
   else if(currentTab==="biblioteca") el.innerHTML=viewBiblioteca(), bindBiblioteca();
   else if(currentTab==="treino") el.innerHTML=viewTreino(), bindTreino();
   else if(currentTab==="chat") el.innerHTML=viewChat(), bindChat();
-  else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); const pst=student(); if(pst){ bindPhotos(pst); if(!isTrainer()) bindAvaliacao({skipRefresh:true}); } drawCharts(); }
+  else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); const pst=student(); if(pst && !isTrainer()) bindAvaliacao({skipRefresh:true}); drawCharts(); }
   else if(currentTab==="avaliacao") el.innerHTML=viewAvaliacao(), bindAvaliacao();
   else if(currentTab==="acompanhamento") el.innerHTML=viewAcomp(), bindAcomp();
   else { currentTab=isTrainer()?"alunos":"treino"; el.innerHTML=isTrainer()?viewAlunos():viewTreino(); isTrainer()?bindAlunos():bindTreino(); }
@@ -6335,25 +6338,32 @@ function evolutionSummaryHtml(st){
     </div>
     </div>`;
 }
+const BODY_METRICS=[
+  ["weight","Peso","Peso (kg)"," kg"],
+  ["bodyFat","% gordura","% de gordura","%"],
+  ["leanMass","Massa magra","Massa magra (kg)"," kg"],
+  ["fatMass","Massa gorda","Massa gorda (kg)"," kg"],
+  ["waist","Cintura","Cintura (cm)"," cm"]
+];
 function bodyChartsHtml(st){
   const pts=bodySeries(st);
   const serie=(key)=>pts.filter(x=>x[key]!=null&&x[key]!=="");
-  const chart=(id,title,key,unit)=>{
-    const d=serie(key); if(d.length<2) return "";
-    const last=d[d.length-1], first=d[0];
-    return `<h3>${title}</h3><canvas class="chart" id="${id}"></canvas>
-      <p class="muted">${dataBR(first.date)}: ${fmt1(first[key])}${unit} → ${dataBR(last.date)}: ${fmt1(last[key])}${unit}${fmtDelta(last[key]-first[key],unit)}</p>`;
-  };
-  const html=chart("chartPeso","Peso (kg)","weight"," kg")
-    +chart("chartGordura","% de gordura","bodyFat","%")
-    +chart("chartMassaMagra","Massa magra (kg)","leanMass"," kg")
-    +chart("chartMassaGorda","Massa gorda (kg)","fatMass"," kg")
-    +chart("chartCintura","Cintura (cm)","waist"," cm");
-  if(html) return `<div class="card"><h2>📈 Evolução corporal</h2>${html}</div>`;
-  const last=assessmentsOf(st).slice(-1)[0];
-  return `<div class="card"><h2>📈 Evolução corporal</h2><p class="muted">${last
-    ?"Primeira avaliação registrada em "+dataBR(last.date)+". Os gráficos aparecem a partir da segunda avaliação."
-    :"Os gráficos de peso, % de gordura, massa magra/gorda e cintura aparecem aqui após as avaliações."}</p></div>`;
+  const available=BODY_METRICS.filter(([key])=>serie(key).length>0);
+  if(!available.length){
+    return `<div class="card" id="bodyEvolutionCard"><h2>📈 Evolução corporal</h2><p class="muted">O gráfico de peso, % de gordura, massa magra/gorda e cintura aparece aqui após as avaliações.</p></div>`;
+  }
+  if(!available.some(([key])=>key===bodyMetric)) bodyMetric=available[0][0];
+  const [key,label,title,unit]=available.find(([k])=>k===bodyMetric);
+  const d=serie(key), first=d[0], last=d[d.length-1];
+  const btns=`<div class="evo-metric-btns" role="group" aria-label="Medida do gráfico corporal">${BODY_METRICS.map(([k,l])=>{
+    const tem=serie(k).length>0;
+    return `<button type="button" class="evo-metric-btn${bodyMetric===k?" active":""}" data-body-metric="${k}" aria-pressed="${bodyMetric===k}" ${tem?"":"disabled"}>${l}</button>`;
+  }).join("")}</div>`;
+  return `<div class="card" id="bodyEvolutionCard"><h2>📈 Evolução corporal</h2>
+    <div class="evo-head"><div><h3 class="evo-metric-title">${title}</h3></div></div>
+    <canvas class="chart" id="chartCorporal"></canvas>
+    <p class="muted">${dataBR(first.date)}: ${fmt1(first[key])}${unit}${d.length>1?" → "+dataBR(last.date)+": "+fmt1(last[key])+unit+fmtDelta(last[key]-first[key],unit):" · a partir da segunda avaliação, a linha mostra a evolução."}</p>
+    ${btns}</div>`;
 }
 
 
@@ -6621,7 +6631,6 @@ function weeklyVolumeHtml(st){
       ${d.totalMinutes?`<div class="kpi"><b>⏱️ ${fmt1(d.totalMinutes)} min</b>tempo aeróbico na semana</div>`:""}
     </div>
     <h3>Por grupamento</h3>
-    <canvas class="chart" id="chartGroup"></canvas>
     ${groupRows}
     <h3>Por exercício</h3>
     ${exerciseRows}
@@ -6743,7 +6752,7 @@ function weekKey(dateStr){ const d=new Date(dateStr+"T12:00"); const dow=(d.getD
 function viewProgresso(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const sessions=DB.sessions.filter(s=>s.studentId===st.id);
-  return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+photosCardHtml(st)+bodyChartsHtml(st)+`
+  return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+bodyChartsHtml(st)+`
   <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(commentWithoutEffort(s.comment||""))}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`
   +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2></div>${viewAvaliacao({embedded:true})}</div>`:"");
 }
@@ -6771,22 +6780,21 @@ function drawCharts(){
   const byWeek={}; logs.forEach(l=>{const k=weekKey(l.date);byWeek[k]=(byWeek[k]||0)+l.load*l.reps;});
   const weeks=Object.keys(byWeek).sort().slice(-8);
   barChart($("#chartWeek"), weeks.map(k=>k.slice(5).split("-").reverse().join("/")), weeks.map(k=>byWeek[k]));
-  /* Por grupamento = só a semana atual (seg–dom), igual ao total do
-     card; histórico fica no gráfico por semana. Grupamento canônico
-     e sem cortar em 7: a soma das barras fecha com o total. */
-  const wkAtual=weekKey(todayISO());
-  const byGroup={}; logs.filter(l=>validISODate(l.date)&&weekKey(l.date)===wkAtual)
-    .forEach(l=>{ const g=canonicalGroup(l.group); byGroup[g]=(byGroup[g]||0)+(+l.load||0)*(+l.reps||0); });
-  const groups=Object.entries(byGroup).sort((a,b)=>b[1]-a[1]);
-  barChart($("#chartGroup"), groups.map(g=>g[0]), groups.map(g=>g[1]));
+  /* Volume por grupamento fica só nas linhas realizado/prescrito do
+     card (sem gráfico de barras duplicado); histórico no gráfico
+     por semana recolhido. */
   const pts=bodySeries(st);
-  const drawBody=(id,key)=>{
-    const d=pts.filter(x=>x[key]!=null&&x[key]!=="");
-    if(d.length>1) barChart($(id), d.map(x=>dataBR(x.date).slice(0,5)), d.map(x=>Math.round(x[key]*10)/10));
-  };
-  drawBody("#chartPeso","weight"); drawBody("#chartGordura","bodyFat");
-  drawBody("#chartMassaMagra","leanMass"); drawBody("#chartMassaGorda","fatMass");
-  drawBody("#chartCintura","waist");
+  const dBody=pts.filter(x=>x[bodyMetric]!=null&&x[bodyMetric]!=="");
+  if(dBody.length) lineChart($("#chartCorporal"), dBody.map(x=>dataBR(x.date).slice(0,5)), dBody.map(x=>Math.round(x[bodyMetric]*10)/10));
+  document.querySelectorAll("[data-body-metric]").forEach(b=>b.onclick=()=>{
+    if(b.disabled) return;
+    bodyMetric=b.dataset.bodyMetric;
+    const card=document.querySelector("#bodyEvolutionCard");
+    const top=card?card.getBoundingClientRect().top:null;
+    render();
+    const card2=document.querySelector("#bodyEvolutionCard");
+    if(card2&&top!==null) window.scrollBy(0,card2.getBoundingClientRect().top-top);
+  });
   const evoSel=$("#evoExerciseSel");
   if(evoSel) evoSel.onchange=()=>{ progressoExercicio=evoSel.value; evoSelectedDate=null; render(); };
   bindExerciseProgress(st);
@@ -6809,7 +6817,13 @@ const ANAM_FIELDS=[
   ["ciclo","Ciclo menstrual (quando aplicável)","text"],
   ["observacoes","Observações","textarea"]
 ];
-const ANAM_STUDENT_KEYS=["sexo","nascimento","objetivo","historico","lesoes","medicamentos","condicoes","sono","alimentacao","ciclo"];
+/* Anamnese enxuta: visível só o essencial; rotina/alimentação/
+   observações (e cirurgias) em "mais detalhes" recolhido. "sono"
+   saiu da tela (o check-in já registra sono em horas), mas o dado
+   antigo continua salvo no objeto — salvar não apaga campo sem tela. */
+const ANAM_VISIBLE_KEYS=["sexo","nascimento","objetivo","historico","lesoes","medicamentos","condicoes","ciclo"];
+const ANAM_MORE_KEYS=["rotina","alimentacao","cirurgias","observacoes"];
+const ANAM_STUDENT_KEYS=[...ANAM_VISIBLE_KEYS,"alimentacao"];
 function anamnesisOf(st){
   if(!st.anamnesis || typeof st.anamnesis!=="object") st.anamnesis={};
   if(!st.anamnesis.objetivo && st.goal) st.anamnesis.objetivo=st.goal;
@@ -6921,18 +6935,25 @@ function viewAvaliacao(opts){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const an=anamnesisOf(st);
   const trainer=isTrainer();
-  const fields=ANAM_FIELDS.filter(([k])=>trainer || ANAM_STUDENT_KEYS.includes(k));
+  const anamField=k=>ANAM_FIELDS.find(([key])=>key===k);
+  const visibleFields=ANAM_VISIBLE_KEYS.map(anamField).filter(Boolean);
+  const moreFields=ANAM_MORE_KEYS.map(anamField).filter(f=>f && (trainer || ANAM_STUDENT_KEYS.includes(f[0])));
+  const fields=[...visibleFields,...moreFields];
   const filled=fields.filter(([k])=>String(an[k]||"").trim()).length;
+  const anamFieldHtml=([k,label,type])=>{
+    if(type==="select") return `<label>${label}<select id="anam_${k}">
+      <option value="" ${!an[k]?"selected":""}>Selecionar</option>
+      <option value="F" ${an[k]==="F"?"selected":""}>Feminino</option>
+      <option value="M" ${an[k]==="M"?"selected":""}>Masculino</option></select></label>`;
+    if(type==="textarea") return `<label>${label}<textarea id="anam_${k}">${esc(an[k]||"")}</textarea></label>`;
+    return `<label>${label}<input id="anam_${k}" type="${type}" value="${esc(an[k]||"")}"></label>`;
+  };
   const anamHtml=`<details class="card section" ${filled<3?"open":""}><summary>Anamnese básica <small class="muted">${filled}/${fields.length}</small></summary>
     <p class="muted">${trainer?"Preencha/edite com o aluno.":"Responda o essencial — o Ruan revisa com você."}</p>
-    <div class="grid">${fields.map(([k,label,type])=>{
-      if(type==="select") return `<label>${label}<select id="anam_${k}">
-        <option value="" ${!an[k]?"selected":""}>Selecionar</option>
-        <option value="F" ${an[k]==="F"?"selected":""}>Feminino</option>
-        <option value="M" ${an[k]==="M"?"selected":""}>Masculino</option></select></label>`;
-      if(type==="textarea") return `<label>${label}<textarea id="anam_${k}">${esc(an[k]||"")}</textarea></label>`;
-      return `<label>${label}<input id="anam_${k}" type="${type}" value="${esc(an[k]||"")}"></label>`;
-    }).join("")}</div>
+    <div class="grid">${visibleFields.map(anamFieldHtml).join("")}</div>
+    ${moreFields.length?`<details class="more"><summary>Mais detalhes</summary>
+      <div class="grid">${moreFields.map(anamFieldHtml).join("")}</div>
+    </details>`:""}
     <button class="btn primary" id="saveAnamFull">Salvar anamnese</button>
   </details>`;
 
@@ -7181,7 +7202,7 @@ function viewAcomp(){
     const pendente=ck.syncState==="erro"||hab.syncState==="erro";
     return `<tr><td>${dataBR2(d)}</td><td>${ck.energy?esc(energyLabel(ck.energy)):"-"}</td><td>${ck.pain??"-"}/5</td><td>${ck.joint??"-"}/5</td><td>${fmt(hab.water," L")}</td><td>${fmt(hab.sleepH,"h")}</td><td>${pendente?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`;
   }).join("");
-  return studentPicker()+billingCardHtml(st)+`
+  return studentPicker()+`
   <details class="card section" open><summary>Check-in</summary>
     <div class="energy-field">
       <p class="energy-question"><strong>Como você está hoje?</strong></p>
@@ -7200,7 +7221,7 @@ function viewAcomp(){
     ${ckHoje.syncState==="erro"||habHoje.syncState==="erro"?`<p class="sync-warn">⚠️ Check-in de hoje só neste aparelho: ${esc(ckHoje.syncError||habHoje.syncError||"será reenviado ao reabrir o app.")}</p>`:""}
     <table><tr><th>Data</th><th>Estado</th><th>Dor muscular</th><th>Dor articular</th><th>Água</th><th>Sono</th><th></th></tr>${historico}</table>
   </details>
-  ${photosCardHtml(st)}`;
+  ${photosCardHtml(st)}`+billingCardHtml(st);
 }
 function bindAcomp(){
   bindStudentPicker();
