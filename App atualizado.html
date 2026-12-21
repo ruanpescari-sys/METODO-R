@@ -668,17 +668,18 @@ table{display:block;overflow-x:auto;max-width:100%}
     <h1>Seu treino</h1>
     <p class="muted">Abriu pelo link que o Ruan te enviou? Você já entra direto, sem digitar nada.</p>
     <p id="loginMsg" class="msg" role="status" aria-live="polite"></p>
+    <button id="faceIdBtn" class="btn primary big hidden">🔐 Entrar com Face ID</button>
     <details class="more" id="codeDetails">
       <summary>Entrar com código</summary>
       <label>Código de acesso
-        <input id="studentCode" placeholder="Ex.: XW8H4U" autocomplete="one-time-code" style="text-transform:uppercase">
+        <input id="studentCode" placeholder="Ex.: XW8H4U" autocomplete="one-time-code" enterkeyhint="go" style="text-transform:uppercase">
       </label>
       <button id="studentLoginBtn" class="btn primary big">Entrar no meu treino</button>
     </details>
     <details class="more" id="trainerDetails">
       <summary>Sou o treinador</summary>
-      <label>E-mail <input id="trainerEmail" type="email" placeholder="voce@email.com"></label>
-      <label>Senha <input id="trainerPass" type="password" placeholder="••••••••"></label>
+      <label>E-mail <input id="trainerEmail" type="email" placeholder="voce@email.com" autocomplete="username" enterkeyhint="next"></label>
+      <label>Senha <input id="trainerPass" type="password" placeholder="••••••••" autocomplete="current-password" enterkeyhint="go"></label>
       <button id="trainerLoginBtn" class="btn primary big">Entrar como treinador</button>
       <button id="demoBtn" class="btn ghost big">Demonstração local</button>
     </details>
@@ -2613,6 +2614,85 @@ async function refreshCheckinsHabits(st){
   }
 }
 
+
+/* ---------- Face ID (WebAuthn/passkey do aparelho) ----------
+   Trava LOCAL do treinador sobre a sessão lembrada do Supabase: depois do
+   primeiro login com senha, ele ativa em Mais (ou no convite pós-login) e
+   nas próximas aberturas o app só entra após Face ID/digital do aparelho.
+   Não guarda senha nenhuma e não substitui o login no servidor: a senha
+   continua sendo a reserva em “Sou o treinador”. Se o aparelho/navegador
+   não tiver autenticador da plataforma (ex.: PWA antigo), o botão nem
+   aparece e vale a sessão lembrada de hoje. */
+const FACE_ID_KEY="metodoRfaceId";
+let faceUnlocked=false, pendingTrainerUser=null;
+function faceIdStored(){ try{ const v=JSON.parse(localStorage.getItem(FACE_ID_KEY)||"null"); return (v&&v.credId)?v:null; }catch(e){ return null; } }
+function faceIdSupported(){
+  return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create && navigator.credentials.get
+    && (location.protocol==="https:" || location.hostname==="localhost"));
+}
+async function faceIdPlatformAvailable(){
+  if(!faceIdSupported()) return false;
+  try{
+    if(PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable)
+      return !!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+  }catch(e){}
+  return true;
+}
+const b64urlEncode=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const b64urlDecode=str=>{ const b=atob(String(str).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(b,c=>c.charCodeAt(0)).buffer; };
+function updateFaceIdButton(){
+  const b=$("#faceIdBtn"); if(!b) return;
+  b.classList.toggle("hidden", !(faceIdStored() && faceIdSupported() && !explicitInviteBoot));
+}
+async function enableFaceId(){
+  if(!trainerUser) throw new Error("entre como treinador primeiro");
+  if(!(await faceIdPlatformAvailable())) throw new Error("este aparelho/navegador não oferece Face ID para o app");
+  const cred=await navigator.credentials.create({publicKey:{
+    challenge:crypto.getRandomValues(new Uint8Array(32)),
+    rp:{name:"Treino Método R", id:location.hostname},
+    user:{id:new TextEncoder().encode(String(trainerUser.id)), name:trainerUser.email||"treinador", displayName:"Ruan Pescari"},
+    pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
+    authenticatorSelection:{authenticatorAttachment:"platform", userVerification:"required", residentKey:"preferred"},
+    timeout:60000, attestation:"none"
+  }});
+  if(!cred || !cred.rawId) throw new Error("o aparelho não criou a chave do Face ID");
+  localStorage.setItem(FACE_ID_KEY, JSON.stringify({credId:b64urlEncode(cred.rawId), userId:trainerUser.id, email:trainerUser.email||""}));
+  try{ localStorage.removeItem("metodoRfaceIdDeclined"); }catch(e){}
+  faceUnlocked=true; updateFaceIdButton();
+}
+async function verifyFaceId(){
+  const stored=faceIdStored(); if(!stored || !faceIdSupported()) return false;
+  const cred=await navigator.credentials.get({publicKey:{
+    challenge:crypto.getRandomValues(new Uint8Array(32)),
+    rpId:location.hostname, timeout:60000, userVerification:"required",
+    allowCredentials:[{id:b64urlDecode(stored.credId), type:"public-key", transports:["internal"]}]
+  }});
+  return !!cred;
+}
+function faceIdGateFor(user){
+  const stored=faceIdStored();
+  return !!(stored && faceIdSupported() && !faceUnlocked && user && (!stored.userId || stored.userId===user.id));
+}
+/* Espera o CDN do Supabase chegar em vez de dar erro ao tocar em entrar
+   nos primeiros segundos (conexão lenta / abrir pelo WhatsApp). */
+async function waitForSupabase(ms){
+  const t0=Date.now();
+  while(!sb && Date.now()-t0<(ms||15000)){ initSupabase(); if(sb) break; await new Promise(r=>setTimeout(r,200)); }
+  return !!sb;
+}
+async function entrarTreinador(user){
+  trainerUser=user;
+  DB.settings=DB.settings||{};
+  if(DB.settings.ownerId && DB.settings.ownerId!==user.id){
+    const divs=DB.divisions; DB=normalizeDb({divisions:divs,students:[],settings:{ownerId:user.id}}); save();
+  }
+  DB.settings.ownerId=user.id; DB.students=DB.students.filter(x=>!x.demo); save();
+  try{ await comTimeout(loadRemoteStudents(),20000); }
+  catch(e){ console.warn("loadRemoteStudents (treinador)",e); }
+  if(session && session.role!=="trainer"){ trainerUser=null; return; }
+  if(!session && !explicitInviteBoot) enter({role:"trainer"});
+}
+
 /* ---------- Login ---------- */
 function showLoginMsg(text, kind){
   const el=$("#loginMsg"); if(!el) return;
@@ -2642,9 +2722,15 @@ $("#trainerLoginBtn").onclick = async () => {
   showLoginMsg("Entrando, aguarde..."); // feedback síncrono imediato, antes de qualquer await
   const email=$("#trainerEmail").value.trim(), pass=$("#trainerPass").value;
   if(!email || !pass){ showLoginMsg("Preencha o e-mail e a senha do treinador para entrar.", "err"); return; }
-  if(!sb){ showLoginMsg("Não consegui carregar a conexão com o servidor. Feche e abra o link de novo — se abriu pelo Instagram, abra no Safari/Chrome.", "err"); return; }
+  if(btn.disabled) return;
   btn.disabled=true; const rotulo=btn.textContent; btn.textContent="Entrando...";
   const attempt=++authAttempt;
+  showLoginMsg(sb ? "Entrando, aguarde..." : "Carregando conexão, aguarde...");
+  if(!sb && !(await waitForSupabase(15000))){
+    if(attempt===authAttempt) showLoginMsg("Não consegui carregar a conexão com o servidor. Confira sua internet, feche e abra o link de novo — se abriu pelo Instagram, abra no Safari/Chrome.", "err");
+    btn.disabled=false; btn.textContent=rotulo; return;
+  }
+  if(attempt!==authAttempt){ btn.disabled=false; btn.textContent=rotulo; return; }
   showLoginMsg("Entrando, aguarde...");
   try{
     const {data,error} = await comTimeout(sb.auth.signInWithPassword({email,password:pass}), 20000);
@@ -2662,7 +2748,9 @@ $("#trainerLoginBtn").onclick = async () => {
     try{ await comTimeout(loadRemoteStudents(), 20000); }
     catch(e){ loadOk=false; console.warn("loadRemoteStudents", e); }
     if(!loadOk) toast("⚠️ Entrei, mas não confirmei os alunos do banco. Confira a internet antes de editar/salvar.");
+    faceUnlocked=true;
     enter({role:"trainer"});
+    oferecerFaceId();
   }catch(e){
     showLoginMsg(traduzErroLogin(e), "err");
   }finally{
@@ -2831,6 +2919,44 @@ async function entrarComoAlunoInner(rawCode, viaConvite, attempt){
   return true;
 }
 $("#studentLoginBtn").onclick = () => entrarComoAluno($("#studentCode").value, false);
+/* Enter/“ir” do teclado do celular envia (não há <form> na tela de login). */
+[["#studentCode","#studentLoginBtn"],["#trainerEmail","#trainerLoginBtn"],["#trainerPass","#trainerLoginBtn"]].forEach(([input,btn])=>{
+  const el=$(input); if(!el) return;
+  el.addEventListener("keydown",ev=>{
+    if(ev.key==="Enter"){ ev.preventDefault(); const b=$(btn); if(b && !b.disabled) b.click(); }
+  });
+});
+async function oferecerFaceId(){
+  try{
+    if(faceIdStored() || localStorage.getItem("metodoRfaceIdDeclined")) return;
+    if(!(await faceIdPlatformAvailable())) return;
+    if(confirm("Quer entrar com Face ID da próxima vez?\n\nO app pede seu rosto/digital ao abrir neste aparelho. A senha continua valendo como reserva.")){
+      try{ await enableFaceId(); toast("🔐 Face ID ativado neste aparelho."); }
+      catch(e){ toast("⚠️ Não ativou o Face ID aqui ("+(e&&e.message||e)+"). Você pode tentar em Mais → Face ID."); }
+    } else {
+      try{ localStorage.setItem("metodoRfaceIdDeclined","1"); }catch(e){}
+    }
+  }catch(e){}
+}
+const faceBtnEl=$("#faceIdBtn");
+if(faceBtnEl) faceBtnEl.onclick=async()=>{
+  if(faceBtnEl.disabled) return;
+  faceBtnEl.disabled=true; const rotulo=faceBtnEl.textContent; faceBtnEl.textContent="🔐 Confirmando...";
+  try{
+    showLoginMsg("Confirme com Face ID/digital, aguarde...");
+    if(!sb) await waitForSupabase(15000);
+    let user=pendingTrainerUser;
+    if(!user && sb){ try{ const {data}=await comTimeout(sb.auth.getSession(),10000); user=data&&data.session&&data.session.user; }catch(e){} }
+    if(!user){ showLoginMsg("Sua sessão expirou. Entre com a senha em “Sou o treinador” — o Face ID volta a valer depois.", "err"); return; }
+    if(!(await verifyFaceId())) throw new Error("não confirmado");
+    faceUnlocked=true; pendingTrainerUser=null;
+    showLoginMsg("Face ID confirmado! Carregando alunos...", "ok");
+    await entrarTreinador(user);
+  }catch(e){
+    showLoginMsg("Face ID não confirmado. Toque de novo ou entre com a senha em “Sou o treinador”.", "err");
+  }finally{ faceBtnEl.disabled=false; faceBtnEl.textContent=rotulo; }
+};
+updateFaceIdButton();
 const notifBtnEl=$("#notifBtn"); if(notifBtnEl) notifBtnEl.onclick=()=>toggleNotifPanel();
 $("#logoutBtn").onclick = async () => {
   authAttempt++;
@@ -2840,8 +2966,20 @@ $("#logoutBtn").onclick = async () => {
   const np=$("#notifPanel"); if(np) np.classList.add("hidden"); renderNotifBadge();
   try{ localStorage.removeItem("metodoRinviteCode"); localStorage.removeItem("metodoRinviteExplicitAt"); }catch(e){}
   try{ const u=new URL(location.href); u.searchParams.delete("aluno"); if(/aluno=/.test(u.hash)) u.hash=""; history.replaceState(null,"",u.toString()); }catch(e){}
+  faceUnlocked=false;
+  if(faceIdStored() && faceIdSupported()){
+    /* Com Face ID ativo, Sair tranca o app e mantém a sessão lembrada:
+       é ela que o Face ID destrava. Para encerrar de vez, desative o
+       Face ID em Mais e toque em Sair de novo. */
+    pendingTrainerUser=null;
+    $("#mainView").classList.add("hidden"); $("#loginView").classList.remove("hidden"); $("#logoutBtn").classList.add("hidden"); $("#roleLabel").textContent="Acesso";
+    updateFaceIdButton();
+    showLoginMsg("App trancado. Toque em “Entrar com Face ID” — ou entre com a senha em “Sou o treinador”.");
+    return;
+  }
   if(sb){ try{ await comTimeout(sb.auth.signOut(),8000); }catch(e){} }
   $("#mainView").classList.add("hidden"); $("#loginView").classList.remove("hidden"); $("#logoutBtn").classList.add("hidden"); $("#roleLabel").textContent="Acesso";
+  updateFaceIdButton();
 };
 function enter(sess){
   execState=null; execCommentPrefill="";
@@ -4307,9 +4445,35 @@ function viewMais(){
     <button class="btn mais-item" data-mais-goto="divisoes"><span aria-hidden="true">📋</span><span><strong>Modelos de divisão</strong><small>${st?`Aplicar ou trocar a divisão de ${esc(st.name)}`:"Escolher a divisão pronta do aluno"}</small></span><span aria-hidden="true">›</span></button>
     <button class="btn mais-item" data-mais-goto="biblioteca"><span aria-hidden="true">📚</span><span><strong>Biblioteca de vídeos</strong><small>Vídeos de execução e upload da galeria</small></span><span aria-hidden="true">›</span></button>
   </div></div>
+  ${faceIdSettingsHtml()}
   ${whatsappSettingsHtml()}`;
 }
+function faceIdSettingsHtml(){
+  if(!isTrainer()) return "";
+  const ativo=!!faceIdStored();
+  return `<details class="card section"><summary>🔐 Face ID ${ativo?"· ativo neste aparelho":"· desativado"}</summary>
+    <p class="muted">${ativo
+      ? "Ao abrir o app neste aparelho, ele pede seu rosto/digital antes de entrar. A senha continua valendo como reserva. Sair tranca o app; para encerrar a sessão de vez, desative aqui e toque em Sair."
+      : "Ative para o app pedir seu rosto/digital ao abrir neste aparelho, sem digitar a senha. A senha continua valendo como reserva."}</p>
+    <div class="row"><button class="btn ${ativo?"":"primary"}" id="faceIdToggle">${ativo?"Desativar Face ID":"Ativar Face ID neste aparelho"}</button></div>
+  </details>`;
+}
+function bindFaceIdSettings(){
+  const b=$("#faceIdToggle"); if(!b) return;
+  b.onclick=async()=>{
+    if(faceIdStored()){
+      try{ localStorage.removeItem(FACE_ID_KEY); }catch(e){}
+      faceUnlocked=false; updateFaceIdButton(); render();
+      toast("🔐 Face ID desativado neste aparelho. Sair agora encerra a sessão de vez.");
+      return;
+    }
+    b.disabled=true;
+    try{ await enableFaceId(); render(); toast("🔐 Face ID ativado neste aparelho."); }
+    catch(e){ b.disabled=false; toast("⚠️ Não ativou o Face ID aqui ("+(e&&e.message||e)+"). Continue com a senha/sessão lembrada."); }
+  };
+}
 function bindMais(){
+  bindFaceIdSettings();
   bindWhatsappSettings();
   document.querySelectorAll("[data-mais-goto]").forEach(b=>b.onclick=()=>{currentTab=b.dataset.maisGoto;render();window.scrollTo(0,0);});
 }
@@ -7119,7 +7283,7 @@ async function restaurarSessaoOuConvite(){
      minutos atrás se o WhatsApp perdeu a query): entra como aluno mesmo
      com sessão do treinador neste aparelho. Nunca restaura treinador. */
   if(codeUrl || explicitFresh){
-    explicitInviteBoot=true;
+    explicitInviteBoot=true; updateFaceIdButton();
     try{ localStorage.removeItem("metodoRinviteExplicitAt"); }catch(e){}
     entrarAluno(codeUrl||codeSalvo);
     return;
@@ -7138,16 +7302,12 @@ async function restaurarSessaoOuConvite(){
       const {data}=await comTimeout(sb.auth.getSession(),10000);
       const user=data && data.session && data.session.user;
       if(user && !session && !explicitInviteBoot){
-        trainerUser=user;
-        DB.settings=DB.settings||{};
-        if(DB.settings.ownerId && DB.settings.ownerId!==user.id){
-          const divs=DB.divisions; DB=normalizeDb({divisions:divs,students:[],settings:{ownerId:user.id}}); save();
+        if(faceIdGateFor(user)){
+          pendingTrainerUser=user; updateFaceIdButton();
+          showLoginMsg("Toque em “Entrar com Face ID” — ou entre com a senha em “Sou o treinador”.");
+          return;
         }
-        DB.settings.ownerId=user.id; DB.students=DB.students.filter(x=>!x.demo); save();
-        try{ await comTimeout(loadRemoteStudents(),20000); }
-        catch(e){ console.warn("loadRemoteStudents (restaurar sessão)",e); }
-        if(session && session.role!=="trainer"){ trainerUser=null; return; }
-        if(!session && !explicitInviteBoot) enter({role:"trainer"});
+        await entrarTreinador(user);
         return;
       }
       if(user) return;
