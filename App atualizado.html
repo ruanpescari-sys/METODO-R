@@ -457,15 +457,18 @@ body.pdf-open{overflow:hidden}
 .pdf-sheet h1{font-size:1.35rem;margin:0 0 4px}
 .pdf-sheet h2{font-size:1.08rem;margin:20px 0 8px}
 .pdf-sheet .pdf-sub{color:#555;margin:0 0 6px;font-size:.92rem}
-.pdf-sheet table{width:100%;border-collapse:collapse;font-size:.9rem}
+.pdf-sheet table{width:100%;border-collapse:collapse;font-size:.9rem;table-layout:fixed}
 .pdf-sheet th,.pdf-sheet td{border-bottom:1px solid #ddd;padding:7px 6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .pdf-sheet th{background:#0b1f3a;color:#fff}
-@media(max-width:700px){.pdf-sheet{padding:18px 12px}.pdf-sheet table{font-size:.82rem}.pdf-sheet th,.pdf-sheet td{padding:6px 4px}}
+.pdf-sheet td a{color:#0b4ea2;font-weight:700;text-decoration:none;white-space:nowrap}
+.pdf-download{display:block;max-width:860px;margin:10px auto 0;text-align:center;text-decoration:none;min-height:52px;padding:14px;font-size:1rem}
+@media(max-width:700px){.pdf-sheet{padding:18px 10px}.pdf-sheet table{font-size:.8rem}.pdf-sheet th,.pdf-sheet td{padding:6px 3px}.pdf-col-group{display:none}.pdf-sheet h1{font-size:1.15rem}}
 @media print{
   body.pdf-open>*{display:none!important}
   body.pdf-open>#pdfOverlay{display:block!important;position:static;overflow:visible;background:#fff;padding:0}
-  .pdf-toolbar,.pdf-hint{display:none!important}
+  .pdf-toolbar,.pdf-hint,.pdf-download{display:none!important}
   .pdf-sheet{box-shadow:none;border-radius:0;max-width:none}
+  .pdf-col-group{display:table-cell}
 }
 .lib-upload{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 .lib-upload p{margin:6px 0 10px;line-height:1.45}
@@ -4816,8 +4819,8 @@ function planejamentoHtml(st){
     <table><tr><th>Dia</th><th>Treino</th></tr>
     ${WEEKDAYS.map((w,i)=>`<tr><td>${w}</td><td>${esc(weekDayName(st,i))}</td></tr>`).join("")}</table></section>
   ${st.days.map(d=>`<section class="print-day"><h2>${esc(d.name)}${st.week.includes(d.id)?" — "+WEEKDAYS.filter((w,wi)=>st.week[wi]===d.id).join(", "):""}</h2>
-    <table><tr><th>Exercício</th><th>Grupamento</th><th>Séries</th><th>Reps</th><th>Descanso</th><th>Método</th><th>Vídeo</th></tr>
-    ${d.exercises.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td>${e.video?esc(e.video):"sem link"}</td></tr>`).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
+    <table><tr><th>Exercício</th><th class="pdf-col-group">Grupamento</th><th>Séries</th><th>Reps</th><th>Descanso</th><th>Método</th><th class="pdf-col-video">Vídeo</th></tr>
+    ${d.exercises.map(e=>{const v=safeHttpUrl(e.video);return `<tr><td>${esc(e.name)}</td><td class="pdf-col-group">${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td class="pdf-col-video">${v?`<a href="${esc(v)}" target="_blank" rel="noopener">▶ Vídeo</a>`:"sem link"}</td></tr>`;}).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
 }
 function pdfTexto(s){
   return String(s??"").replace(/[—–]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'")
@@ -4885,7 +4888,7 @@ function gerarPdfPlanejamento(st){
 }
 function nomeArquivoPdf(st){
   const base=pdfTexto(st.name).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9]+/g,"-").replace(/^-|-$/g,"").toLowerCase();
-  return "planejamento-"+(base||"aluno").slice(0,60)+".pdf";
+  return "planejamento-"+((base||"aluno").slice(0,60).replace(/-+$/,"")||"aluno")+".pdf";
 }
 function fecharPlanejamentoPdf(){
   const ov=$("#pdfOverlay"); if(ov) ov.remove();
@@ -4907,23 +4910,36 @@ function abrirPlanejamentoPdf(st){
   document.body.classList.add("pdf-open");
   ov.scrollTop=0;
   $("#pdfClose").onclick=fecharPlanejamentoPdf;
-  $("#pdfPrint").onclick=()=>window.print();
-  $("#pdfShare").onclick=async ()=>{
+  /* Salvar de verdade em qualquer aparelho: compartilhar arquivo quando o
+     navegador aceita; senão, link visível de baixar (toque do usuário, sem
+     popup bloqueado nem aba em branco). */
+  const mostrarBaixarPdf=arquivo=>{
+    const antigo=$("#pdfDownload"); if(antigo) antigo.remove();
+    const url=URL.createObjectURL(arquivo);
+    const a=document.createElement("a");
+    a.id="pdfDownload"; a.className="btn primary pdf-download"; a.href=url;
+    a.download=arquivo.name; a.rel="noopener";
+    a.textContent="📥 Baixar PDF ("+arquivo.name+")";
+    const toolbar=ov.querySelector(".pdf-toolbar");
+    toolbar.insertAdjacentElement("afterend",a);
+    a.focus&&a.focus();
+    toast("Toque em 📥 Baixar PDF para salvar o arquivo.");
+  };
+  const compartilharPdf=async ()=>{
     const arquivo=new File([gerarPdfPlanejamento(st)],nomeArquivoPdf(st),{type:"application/pdf"});
-    try{
-      if(navigator.canShare && navigator.canShare({files:[arquivo]})){
-        await navigator.share({files:[arquivo],title:"Planejamento — "+st.name});
-        return;
-      }
-      throw new Error("sem compartilhamento de arquivo");
-    }catch(err){
-      if(err && err.name==="AbortError") return;
-      const url=URL.createObjectURL(arquivo);
-      const a=document.createElement("a"); a.href=url; a.download=arquivo.name; a.target="_blank"; a.rel="noopener";
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),60000);
-      toast("PDF aberto em nova aba: salve ou compartilhe por lá ("+arquivo.name+").");
+    if(navigator.canShare && navigator.canShare({files:[arquivo]})){
+      try{ await navigator.share({files:[arquivo],title:"Planejamento — "+st.name}); return; }
+      catch(err){ if(err && err.name==="AbortError") return; }
     }
+    mostrarBaixarPdf(arquivo);
+  };
+  $("#pdfShare").onclick=compartilharPdf;
+  $("#pdfPrint").onclick=()=>{
+    /* No app instalado/PWA do iPhone window.print() não abre nada: vai pelo
+       mesmo caminho de salvar/compartilhar o PDF. No navegador, imprime. */
+    const instalado=(window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||navigator.standalone;
+    if(instalado){ compartilharPdf(); return; }
+    window.print();
   };
 }
 function viewTreino(){
@@ -6725,8 +6741,6 @@ async function restaurarSessaoOuConvite(){
 }
 bootStarted=true;
 restaurarSessaoOuConvite();
-
-
 </script>
 <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
