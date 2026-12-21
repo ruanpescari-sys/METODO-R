@@ -33,6 +33,13 @@ textarea{min-height:70px}
 .tabs button{white-space:nowrap;border-radius:999px}
 .tabs button.active{background:var(--gold);color:var(--navy);border-color:var(--gold)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.energy-field{margin:12px 0 4px}.energy-question{margin:0 0 8px}
+.energy-scale{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.energy-option{min-height:64px;padding:9px 5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.energy-option b{font-size:1.15rem}.energy-option span{font-size:.78rem;line-height:1.15;color:var(--muted)}
+.energy-option.active{background:var(--gold);color:var(--navy);border-color:var(--gold)}
+.energy-option.active span{color:var(--navy)}
+@media(max-width:560px){.energy-scale{grid-template-columns:repeat(3,1fr)}.energy-option{min-height:58px}}
 .kpi{background:var(--navy2);border:1px solid var(--line);border-radius:14px;padding:14px}.kpi b{font-size:1.55rem;color:var(--gold);display:block}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.row .btn{flex:0 0 auto}
 .list-item{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:13px;margin:8px 0;background:#0f2138}
@@ -1771,13 +1778,21 @@ async function retryPendingAnamnesis(st){
    já gravou. syncState "erro"/"pendente" (ou id ainda local, de antes
    desta sincronização) = pendente: fica neste aparelho, aparece como
    "só neste aparelho" e é reenviado ao entrar, voltar e no refresh. */
-const CHECKIN_FIELDS=["weight","pain","joint","sleep","thigh","hip","waist","fat"];
+const CHECKIN_FIELDS=["weight","pain","joint","sleep","energy","thigh","hip","waist","fat"];
+/* Check-in é estado/energia, dor e sono. As medidas antigas continuam
+   nos dados e no banco (preservadas ao salvar), mas saíram da interface:
+   peso, dobras, circunferências e % de gordura ficam só na Avaliação. */
+const CHECKIN_FORM_FIELDS=["energy","pain","joint","sleep"];
+const CHECKIN_MEASURE_FIELDS=["weight","thigh","hip","waist","fat"];
+const ENERGY_LABELS={1:"Muito cansado",2:"Cansado",3:"Normal",4:"Disposto",5:"Muito disposto"};
+const energyLabel=v=>ENERGY_LABELS[+v]||"";
 const HABIT_FIELDS=["cardio","steps","water","sleepH"];
 const numOrNull=v=>(v===null||v===undefined||v==="")?null:+v;
 function checkinFromRemote(r, studentId, studentCode){
   return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.checkin_date,
     weight:numOrNull(r.weight_kg), pain:numOrNull(r.muscle_pain), joint:numOrNull(r.joint_pain),
-    sleep:numOrNull(r.sleep_score), thigh:numOrNull(r.thigh_cm), hip:numOrNull(r.hip_cm),
+    sleep:numOrNull(r.sleep_score), energy:numOrNull(r.energy_score),
+    thigh:numOrNull(r.thigh_cm), hip:numOrNull(r.hip_cm),
     waist:numOrNull(r.waist_cm), fat:numOrNull(r.body_fat_pct), syncState:"ok", syncError:""};
 }
 function habitFromRemote(r, studentId, studentCode){
@@ -1816,6 +1831,8 @@ function mergePendingDaily(remoteArr, prevArr, fields, studentIdsNow){
 }
 function traduzErroAcomp(err){
   const msg=String((err && err.message)||err||"");
+  if(/energy_score|p_energy_score/i.test(msg) && faltaSchemaBanco(err,["energy_score","p_energy_score"]))
+    return "rode supabase/checkin-energia.sql no SQL Editor do Supabase (uma vez só).";
   if(faltaSchemaBanco(err,["student_checkins","student_save_checkin","student_habits","student_save_habits","student_save_session","checkins_student_date_uidx"])
      || /no unique|on conflict|checkins_student_date/i.test(msg))
     return "rode supabase/checkin-habitos-sessao.sql no SQL Editor do Supabase (uma vez só).";
@@ -1830,12 +1847,26 @@ async function syncCheckin(st, c){
   if(!HAS_REMOTE){ c.syncState="ok"; c.syncError=""; save(); return true; } // demonstração local
   try{
     if(session && session.role==="student"){
+      /* A RPC grava os parâmetros como vierem (nulo apaga). Como as
+         medidas saíram do formulário, busca o registro do dia e devolve
+         as medidas antigas junto, para salvar dor/sono sem apagá-las.
+         Se não der para conferir, fica pendente e tenta de novo. */
+      const {data:existingRows,error:existingErr}=await comTimeout(
+        sb.rpc("student_checkins",{p_code:st.code}),20000);
+      if(existingErr || !Array.isArray(existingRows))
+        throw existingErr || new Error("student_checkins retornou vazio");
+      const existingRow=existingRows.find(r=>r.checkin_date===c.date);
+      if(existingRow){
+        const old=checkinFromRemote(existingRow, st.id, st.code);
+        CHECKIN_MEASURE_FIELDS.forEach(f=>{ if(old[f]!==null) c[f]=old[f]; });
+      }
       const {data,error}=await comTimeout(sb.rpc("student_save_checkin",
         {p_code:st.code, p_date:c.date, p_weight_kg:numOrNull(c.weight),
          p_muscle_pain:numOrNull(c.pain), p_joint_pain:numOrNull(c.joint),
          p_sleep_score:numOrNull(c.sleep), p_thigh_cm:numOrNull(c.thigh),
          p_hip_cm:numOrNull(c.hip), p_waist_cm:numOrNull(c.waist),
-         p_body_fat_pct:numOrNull(c.fat)}),20000);
+         p_body_fat_pct:numOrNull(c.fat), p_energy_score:numOrNull(c.energy),
+         p_update_energy:true}),20000);
       if(error || !data) throw error || new Error("student_save_checkin retornou vazio");
       Object.assign(c, checkinFromRemote(data, st.id, st.code));
     } else if(trainerUser){
@@ -1845,9 +1876,13 @@ async function syncCheckin(st, c){
       if(selErr) throw selErr;
       const old=existing?checkinFromRemote(existing, st.id, st.code):{};
       const merged={}; CHECKIN_FIELDS.forEach(f=>{ merged[f]=numOrNull(c[f]); });
+      /* Medidas antigas do dia são preservadas: salvar dor/sono pelo
+         formulário novo nunca apaga o que já estava no banco. */
+      if(existing) CHECKIN_MEASURE_FIELDS.forEach(f=>{ if(old[f]!==null) merged[f]=old[f]; });
       const {data,error}=await comTimeout(sb.from("checkins").upsert(
         {student_id:st.remoteId, checkin_date:c.date, weight_kg:merged.weight,
          muscle_pain:merged.pain, joint_pain:merged.joint, sleep_score:merged.sleep,
+         energy_score:merged.energy,
          thigh_cm:merged.thigh, hip_cm:merged.hip, waist_cm:merged.waist, body_fat_pct:merged.fat},
         {onConflict:"student_id,checkin_date"}).select("*").single(),20000);
       if(error) throw error;
@@ -4770,13 +4805,12 @@ function bindChat(){
   refreshChat(st,false).then(changed=>{ detectNewEvents(); if(changed && currentTab==="chat" && renderBackground()) scrollChatBottom(); });
 }
 
-/* Evolução corporal (avaliações + check-ins) */
+/* Evolução corporal: só avaliações. Peso, % de gordura e cintura vêm
+   da Avaliação (Pollock/antropometria), não do check-in. */
 function bodySeries(st){
   const pts=[];
   assessmentsOf(st).forEach(x=>pts.push({date:x.date, weight:x.weight, bodyFat:x.bodyFat,
     leanMass:x.leanMass, fatMass:x.fatMass, waist:x.circ?x.circ.cintura:null}));
-  (DB.checkins||[]).filter(c=>c.studentId===st.id).forEach(c=>pts.push({date:c.date,
-    weight:c.weight, bodyFat:c.fat, leanMass:null, fatMass:null, waist:c.waist}));
   return pts.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
 }
 function evolutionSummaryHtml(st){
@@ -5085,11 +5119,10 @@ let evalDraft=null;
 function novoEvalDraft(st){
   const an=anamnesisOf(st);
   const last=assessmentsOf(st).slice(-1)[0];
-  const lastCheck=(DB.checkins||[]).filter(c=>c.studentId===st.id).slice(-1)[0];
   return {studentId:st.id, date:todayISO(), protocol:"pollock7",
     sex:an.sexo==="M"||an.sexo==="F"?an.sexo:"",
     age:idadeDe(an.nascimento) ?? (last?last.age:"") ?? "",
-    weight:last&&last.weight?last.weight:(lastCheck&&lastCheck.weight?lastCheck.weight:""),
+    weight:last&&last.weight?last.weight:"",
     height:last&&last.height?last.height:"",
     folds:{}, circ:{}, notes:""};
 }
@@ -5358,19 +5391,21 @@ function viewAcomp(){
   const val=v=>(v===null||v===undefined)?"":esc(v);
   return studentPicker()+billingCardHtml(st)+`
   <details class="card section" open><summary>Check-in</summary>
+    <div class="energy-field">
+      <p class="energy-question"><strong>Como você está hoje?</strong></p>
+      <input id="ckEnergy" type="hidden" value="${val(ckHoje.energy)}">
+      <div class="energy-scale" role="group" aria-label="Como você está hoje?">
+        ${[1,2,3,4,5].map(n=>`<button type="button" class="btn energy-option ${+ckHoje.energy===n?"active":""}" data-energy="${n}" aria-pressed="${+ckHoje.energy===n}"><b>${n}</b><span>${ENERGY_LABELS[n]}</span></button>`).join("")}
+      </div>
+    </div>
     <div class="grid">
-      <label>Peso kg<input id="ckWeight" type="number" step="0.1" value="${val(ckHoje.weight)}"></label>
       <label>Dor muscular 1-5<input id="ckPain" type="number" min="1" max="5" value="${val(ckHoje.pain)}"></label>
       <label>Dor articular 1-5<input id="ckJoint" type="number" min="1" max="5" value="${val(ckHoje.joint)}"></label>
       <label>Sono 1-5<input id="ckSleep" type="number" min="1" max="5" value="${val(ckHoje.sleep)}"></label>
-      <label>Coxa cm<input id="ckThigh" type="number" step="0.1" value="${val(ckHoje.thigh)}"></label>
-      <label>Quadril cm<input id="ckHip" type="number" step="0.1" value="${val(ckHoje.hip)}"></label>
-      <label>Cintura cm<input id="ckWaist" type="number" step="0.1" value="${val(ckHoje.waist)}"></label>
-      <label>% gordura (opcional)<input id="ckFat" type="number" step="0.1" value="${val(ckHoje.fat)}"></label>
     </div>
     <button class="btn primary" id="saveCheckin">Salvar check-in</button>
     ${ckHoje.syncState==="erro"?`<p class="sync-warn">⚠️ Check-in de hoje só neste aparelho: ${esc(ckHoje.syncError||"será reenviado ao reabrir o app.")}</p>`:""}
-    <table>${(DB.checkins||[]).filter(c=>c.studentId===st.id).slice(-6).reverse().map(c=>`<tr><td>${c.date.split("-").reverse().join("/")}</td><td>${c.weight||"-"} kg</td><td>sono ${c.sleep||"-"}/5</td><td>cintura ${c.waist||"-"} cm</td><td>${c.syncState==="erro"?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`).join("")}</table>
+    <table>${(DB.checkins||[]).filter(c=>c.studentId===st.id).slice(-6).reverse().map(c=>`<tr><td>${c.date.split("-").reverse().join("/")}</td><td>${c.energy?esc(energyLabel(c.energy)):"-"}</td><td>dor muscular ${c.pain??"-"}/5</td><td>dor articular ${c.joint??"-"}/5</td><td>sono ${c.sleep??"-"}/5</td><td>${c.syncState==="erro"?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`).join("")}</table>
   </details>
   <details class="card section"><summary>Ciclo, cardio e hábitos</summary>
     <label>Primeiro dia da última menstruação<input id="cycleStart" type="date" value="${esc(st.cycleStart)}"></label>
@@ -5393,6 +5428,15 @@ function bindAcomp(){
   bindStudentPicker();
   const st=student(); if(!st) return;
   bindBilling(st); bindShortcuts();
+  document.querySelectorAll("[data-energy]").forEach(b=>b.onclick=()=>{
+    const input=$("#ckEnergy"), selected=input.value===b.dataset.energy;
+    input.value=selected?"":b.dataset.energy;
+    document.querySelectorAll("[data-energy]").forEach(x=>{
+      const active=!selected && x===b;
+      x.classList.toggle("active",active);
+      x.setAttribute("aria-pressed",String(active));
+    });
+  });
   $("#saveCheckin").onclick=async()=>{
     const v=id=>{const x=$(id).value;return x===""?null:+x;};
     DB.checkins=DB.checkins||[];
@@ -5400,12 +5444,13 @@ function bindAcomp(){
        vazio mantém o que já estava), sem duplicar na tela nem no banco. */
     let c=DB.checkins.find(x=>x.studentId===st.id && x.date===todayISO());
     if(!c){ c={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO()}; DB.checkins.push(c); }
-    const novo={weight:v("#ckWeight"),pain:v("#ckPain"),joint:v("#ckJoint"),sleep:v("#ckSleep"),thigh:v("#ckThigh"),hip:v("#ckHip"),waist:v("#ckWaist"),fat:v("#ckFat")};
+    const novo={energy:v("#ckEnergy"),pain:v("#ckPain"),joint:v("#ckJoint"),sleep:v("#ckSleep")};
     const faixa=(x,min,max)=>x===null||(x>=min&&x<=max);
-    if(!faixa(novo.weight,20,500)||!faixa(novo.pain,1,5)||!faixa(novo.joint,1,5)||!faixa(novo.sleep,1,5)||!faixa(novo.thigh,20,150)||!faixa(novo.hip,40,250)||!faixa(novo.waist,30,250)||!faixa(novo.fat,2,70))
-      return toast("⚠️ Confira os valores: dor/sono de 1 a 5, peso e medidas plausíveis.");
+    if(!faixa(novo.energy,1,5)||!faixa(novo.pain,1,5)||!faixa(novo.joint,1,5)||!faixa(novo.sleep,1,5))
+      return toast("⚠️ Confira os valores: estado, dor e sono de 1 a 5.");
     if(Object.values(novo).every(x=>x===null)) return toast("Preencha pelo menos um campo do check-in.");
-    CHECKIN_FIELDS.forEach(f=>{ c[f]=novo[f]; }); // campo limpo apaga de verdade
+    /* Só estado/dor/sono mudam aqui; medidas antigas ficam intactas. */
+    CHECKIN_FORM_FIELDS.forEach(f=>{ c[f]=novo[f]; }); // campo limpo apaga de verdade
     c.studentCode=st.code; c.syncState=HAS_REMOTE?"pendente":"ok"; c.syncError="";
     save(); render();
     const ok=await syncCheckin(st,c);
