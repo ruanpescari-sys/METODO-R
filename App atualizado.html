@@ -635,6 +635,21 @@ table{display:block;overflow-x:auto;max-width:100%}
 .week-row.is-trainer .week-note-edit{grid-column:2/4}
 @media(max-width:700px){.week-row.is-trainer{grid-template-columns:42px auto 1fr}}
 
+/* Treino concluído + sensação de esforço (um toque, sem travar) */
+.finish-done-overlay{position:fixed;inset:0;z-index:100;background:rgba(3,10,22,.78);display:flex;align-items:center;justify-content:center;padding:14px}
+.finish-done-sheet{position:relative;width:100%;max-width:520px;max-height:92vh;overflow:auto;background:var(--card);border:1px solid var(--gold);border-radius:22px;padding:26px 20px calc(20px + env(safe-area-inset-bottom));box-shadow:0 18px 50px #000b;text-align:center}
+.finish-done-close{position:absolute;top:10px;right:10px;min-width:42px;min-height:42px;font-size:1.05rem}
+.finish-done-emoji{font-size:3rem;line-height:1}
+.finish-done-sheet h2{margin:10px 0 6px;font-size:1.7rem}
+.finish-done-summary{color:var(--gold);font-weight:800;margin:0 0 18px}
+.finish-done-ask{margin:0 0 14px;font-size:1.05rem;line-height:1.45}
+.effort-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.effort-btn{min-height:54px;border-radius:14px;border:1px solid var(--line);background:#0d1d33;color:var(--text);font-size:1.15rem;font-weight:900;cursor:pointer}
+.effort-btn.active{background:var(--gold);color:var(--navy);border-color:var(--gold)}
+.effort-scale{display:flex;justify-content:space-between;color:var(--muted);font-size:.88rem;font-weight:700;margin:8px 2px 0}
+.finish-done-status{min-height:24px;color:#9fe8b4;font-weight:800;margin:12px 0 4px}
+.finish-done-ok{width:100%;min-height:54px;margin-top:8px}
+@media(max-width:420px){.effort-grid{gap:6px}.effort-btn{min-height:50px}}
 </style>
 </head>
 <body>
@@ -1008,6 +1023,9 @@ function normalizeDb(db){
     if(!Array.isArray(x.billing.history)) x.billing.history=[];
   });
   ["checkins","habits","sessions"].forEach(k=>{ db[k]=db[k].filter(x=>x&&validISODate(x.date)); });
+  /* Água agora é em litros (máx. 5); valor local acima disso é o
+     registro antigo em copos e vira décimos de litro, como no banco. */
+  db.habits.forEach(h=>{ if(h.water!==null && h.water!==undefined && +h.water>5) h.water=+(+h.water/10).toFixed(1); });
   Object.keys(db.extraSets).forEach(k=>{ db.extraSets[k]=Math.round(clampNum(db.extraSets[k],0,17,0)); });
   db.logs.forEach(l=>{ l.load=clampNum(l.load,0,2000,0); l.reps=Math.round(clampNum(l.reps,0,1000,0));
     l.setIndex=Math.round(clampNum(l.setIndex,0,39,0)); });
@@ -1332,6 +1350,7 @@ function editingInProgress(){
   if(document.querySelector("[data-exec-menu-panel]:not(.hidden)")) return true;
   if(document.querySelector("#dayMenuPanel:not(.hidden), .day-menu-panel:not(.hidden), #dayMenuSheet")) return true;
   if(document.querySelector("#pdfOverlay:not(.hidden), .pdf-overlay:not(.hidden)")) return true;
+  if(document.querySelector("#finishDoneOverlay")) return true; // treino concluído / esforço
   return false;
 }
 /* Re-render vindo de fundo (polling/sync/refresh): se estiver editando, adia. */
@@ -1714,7 +1733,7 @@ async function loadRemoteStudentsInner(){
   DB.logs = mergePendingLogs(DB.logs, prevLogs, studentIdsNow);
   const codeByLocal={}; DB.students.forEach(x=>{ codeByLocal[x.id]=x.code; });
   DB.sessions = (sessions||[]).map(x=>sessionFromRemote(x, localIdByRemote[x.student_id], codeByLocal[localIdByRemote[x.student_id]]));
-  DB.sessions = mergePendingDaily(DB.sessions, prevSessions, ["dayName","comment"], studentIdsNow);
+  DB.sessions = mergePendingDaily(DB.sessions, prevSessions, ["dayName","comment","effort"], studentIdsNow);
   DB.checkins = (checkins||[]).map(c=>checkinFromRemote(c, localIdByRemote[c.student_id], codeByLocal[localIdByRemote[c.student_id]]));
   DB.checkins = mergePendingDaily(DB.checkins, prevCheckins, CHECKIN_FIELDS, studentIdsNow);
   DB.habits = (habits||[]).map(h=>habitFromRemote(h, localIdByRemote[h.student_id], codeByLocal[localIdByRemote[h.student_id]]));
@@ -2162,7 +2181,7 @@ async function refreshStudentLogs(st){
     DB.logs=(DB.logs||[]).filter(x=>x.studentId!==st.id).concat(mergePendingLogs(remoteLogs,prevLogs,new Set([st.id])));
     const remoteSess=(ss.data||[]).map(r=>sessionFromRemote(r,st.id,st.code));
     const prevSess=(DB.sessions||[]).filter(x=>x.studentId===st.id);
-    DB.sessions=(DB.sessions||[]).filter(x=>x.studentId!==st.id).concat(mergePendingDaily(remoteSess,prevSess,["dayName","comment"],new Set([st.id])));
+    DB.sessions=(DB.sessions||[]).filter(x=>x.studentId!==st.id).concat(mergePendingDaily(remoteSess,prevSess,["dayName","comment","effort"],new Set([st.id])));
     save(); return true;
   }catch(e){ console.warn("refreshStudentLogs",e); return false; }
 }
@@ -2193,11 +2212,19 @@ const CHECKIN_FIELDS=["weight","pain","joint","sleep","energy","thigh","hip","wa
 /* Check-in é estado/energia, dor e sono. As medidas antigas continuam
    nos dados e no banco (preservadas ao salvar), mas saíram da interface:
    peso, dobras, circunferências e % de gordura ficam só na Avaliação. */
-const CHECKIN_FORM_FIELDS=["energy","pain","joint","sleep"];
+const CHECKIN_FORM_FIELDS=["energy","pain","joint"];
 const CHECKIN_MEASURE_FIELDS=["weight","thigh","hip","waist","fat"];
+/* Sono 1-5 saiu da tela junto das medidas: preservado ao salvar. */
+const CHECKIN_PRESERVE_FIELDS=[...CHECKIN_MEASURE_FIELDS,"sleep"];
 const ENERGY_LABELS={1:"Muito cansado",2:"Cansado",3:"Normal",4:"Disposto",5:"Muito disposto"};
 const energyLabel=v=>ENERGY_LABELS[+v]||"";
 const HABIT_FIELDS=["cardio","steps","water","sleepH"];
+/* Água na tela é em litros (0-5, passo 0,1). Sem SQL novo: a coluna
+   antiga water_cups (int, RPC aceita 0-50) guarda décimos de litro
+   (2,5 L = 25). Cardio/passos/ciclo antigos ficam no banco, fora da
+   tela, e são preservados em toda gravação. */
+const waterFromRemote=v=>(v===null||v===undefined||v==="")?null:+(+v/10).toFixed(1);
+const waterToRemote=v=>(v===null||v===undefined||v==="")?null:Math.round(+v*10);
 const numOrNull=v=>(v===null||v===undefined||v==="")?null:+v;
 function checkinFromRemote(r, studentId, studentCode){
   return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.checkin_date,
@@ -2208,12 +2235,36 @@ function checkinFromRemote(r, studentId, studentCode){
 }
 function habitFromRemote(r, studentId, studentCode){
   return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.habit_date,
-    cardio:numOrNull(r.cardio_min), steps:numOrNull(r.steps), water:numOrNull(r.water_cups),
+    cardio:numOrNull(r.cardio_min), steps:numOrNull(r.steps), water:waterFromRemote(r.water_cups),
     sleepH:numOrNull(r.sleep_hours), syncState:"ok", syncError:""};
 }
+/* Sensação de esforço da sessão (1-10), sem SQL novo: vai codificada
+   no comentário já existente da sessão ("[Esforço: 8/10 · Pesado]"),
+   que a RPC student_save_session e a tabela workout_sessions já
+   gravam. Na tela o código some e vira selo legível. */
+const EFFORT_RE=/\[Esforço:\s*(10|[1-9])\/10(?:\s*·\s*[^\]]*)?\]/g;
+function effortLabel(v){ v=+v; return v<=3?"Leve":v<=5?"Moderado":v<=7?"Pesado":v<=9?"Muito pesado":"Máximo"; }
+function effortFromComment(comment){
+  let m, last=null; const re=new RegExp(EFFORT_RE.source,"g");
+  while((m=re.exec(String(comment||"")))) last=+m[1];
+  return last;
+}
+function commentWithoutEffort(comment){
+  const parts=String(comment||"").replace(EFFORT_RE,"").split("|").map(x=>x.trim()).filter(Boolean);
+  return [...new Set(parts)].join(" | ");
+}
+function commentWithEffort(comment, effort){
+  const base=commentWithoutEffort(comment);
+  if(!effort) return base;
+  const tag="[Esforço: "+effort+"/10 · "+effortLabel(effort)+"]";
+  return base?tag+" | "+base:tag;
+}
+function sessionEffort(sess){ return sess?(+sess.effort||effortFromComment(sess.comment)):null; }
+function effortText(sess){ const v=sessionEffort(sess); return v?"Esforço "+v+"/10 · "+effortLabel(v):""; }
 function sessionFromRemote(r, studentId, studentCode){
+  const comment=r.comment||"";
   return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.session_date,
-    dayName:r.day_name||"", comment:r.comment||"", syncState:"ok", syncError:""};
+    dayName:r.day_name||"", comment, effort:effortFromComment(comment), syncState:"ok", syncError:""};
 }
 /* Resposta inesperada do banco (ex.: true/objeto sem data) nunca
    sobrescreve o registro local nem apaga a data — tela nao quebra. */
@@ -2278,7 +2329,7 @@ async function syncCheckin(st, c){
       const existingRow=existingRows.find(r=>r.checkin_date===c.date);
       if(existingRow){
         const old=checkinFromRemote(existingRow, st.id, st.code);
-        CHECKIN_MEASURE_FIELDS.forEach(f=>{ if(old[f]!==null) c[f]=old[f]; });
+        CHECKIN_PRESERVE_FIELDS.forEach(f=>{ if(old[f]!==null) c[f]=old[f]; });
       }
       const {data,error}=await comTimeout(sb.rpc("student_save_checkin",
         {p_code:st.code, p_date:c.date, p_weight_kg:numOrNull(c.weight),
@@ -2298,7 +2349,7 @@ async function syncCheckin(st, c){
       const merged={}; CHECKIN_FIELDS.forEach(f=>{ merged[f]=numOrNull(c[f]); });
       /* Medidas antigas do dia são preservadas: salvar dor/sono pelo
          formulário novo nunca apaga o que já estava no banco. */
-      if(existing) CHECKIN_MEASURE_FIELDS.forEach(f=>{ if(old[f]!==null) merged[f]=old[f]; });
+      if(existing) CHECKIN_PRESERVE_FIELDS.forEach(f=>{ if(old[f]!==null) merged[f]=old[f]; });
       const {data,error}=await comTimeout(sb.from("checkins").upsert(
         {student_id:st.remoteId, checkin_date:c.date, weight_kg:merged.weight,
          muscle_pain:merged.pain, joint_pain:merged.joint, sleep_score:merged.sleep,
@@ -2320,11 +2371,20 @@ async function syncHabits(st, h){
   if(!HAS_REMOTE){ h.syncState="ok"; h.syncError=""; st.cycleSyncState="ok"; st.cycleSyncError=""; save(); return true; }
   try{
     if(session && session.role==="student"){
+      /* Cardio/passos/ciclo saíram da tela: busca o dia e devolve os
+         valores antigos junto, sem atualizar o ciclo, para salvar
+         água/sono sem apagar o que já estava no banco. */
+      const {data:existingData,error:existingErr}=await comTimeout(
+        sb.rpc("student_habits",{p_code:st.code}),20000);
+      if(existingErr || !existingData) throw existingErr || new Error("student_habits retornou vazio");
+      const existingRow=(existingData.habits||[]).find(r=>r.habit_date===h.date);
+      if(existingRow){ const old=habitFromRemote(existingRow, st.id, st.code);
+        h.cardio=old.cardio; h.steps=old.steps; }
       const {data,error}=await comTimeout(sb.rpc("student_save_habits",
         {p_code:st.code, p_date:h.date, p_cardio_min:numOrNull(h.cardio),
-         p_steps:numOrNull(h.steps), p_water_cups:numOrNull(h.water),
+         p_steps:numOrNull(h.steps), p_water_cups:waterToRemote(h.water),
          p_sleep_hours:numOrNull(h.sleepH),
-         p_cycle_start:st.cycleStart||null, p_update_cycle:true}),20000);
+         p_cycle_start:null, p_update_cycle:false}),20000);
       if(error || !data) throw error || new Error("student_save_habits retornou vazio");
       mergeDailyRemote(h, data&&typeof data==="object"?habitFromRemote(data, st.id, st.code):null);
       if(data.cycle_start!==undefined) st.cycleStart=data.cycle_start||"";
@@ -2334,16 +2394,14 @@ async function syncHabits(st, h){
         .eq("student_id",st.remoteId).eq("habit_date",h.date).maybeSingle(),20000);
       if(selErr) throw selErr;
       const old=existing?habitFromRemote(existing, st.id, st.code):{};
-      const merged={}; HABIT_FIELDS.forEach(f=>{ merged[f]=numOrNull(h[f]); });
+      /* Cardio/passos antigos preservados; ciclo não é mais tocado. */
+      if(existing){ h.cardio=old.cardio; h.steps=old.steps; }
       const {data,error}=await comTimeout(sb.from("daily_habits").upsert(
-        {student_id:st.remoteId, habit_date:h.date, cardio_min:merged.cardio,
-         steps:merged.steps, water_cups:merged.water, sleep_hours:merged.sleepH},
+        {student_id:st.remoteId, habit_date:h.date, cardio_min:numOrNull(h.cardio),
+         steps:numOrNull(h.steps), water_cups:waterToRemote(h.water), sleep_hours:numOrNull(h.sleepH)},
         {onConflict:"student_id,habit_date"}).select("*").single(),20000);
       if(error) throw error;
       mergeDailyRemote(h, data&&typeof data==="object"?habitFromRemote(data, st.id, st.code):null);
-      const {error:cycleErr}=await comTimeout(sb.from("students")
-        .update({cycle_start:st.cycleStart||null}).eq("id",st.remoteId),20000);
-      if(cycleErr) throw cycleErr;
     } else throw new Error("Entre como treinador ou pelo convite do aluno para salvar.");
     h.syncState="ok"; h.syncError=""; st.cycleSyncState="ok"; st.cycleSyncError=""; save();
     return true;
@@ -2371,7 +2429,8 @@ async function syncSessionRecord(st, sess){
       const {data,error}=await comTimeout(sb.from("workout_sessions").upsert(
         {student_id:st.remoteId, session_date:sess.date,
          day_name:sess.dayName||(existing?existing.day_name:"")||"",
-         comment:sess.comment||(existing?existing.comment:"")||""},
+         comment:commentWithEffort(sess.comment||(existing?existing.comment:"")||"",
+           sessionEffort(sess)||effortFromComment(existing?existing.comment:""))},
         {onConflict:"student_id,session_date"}).select("*").single(),20000);
       if(error) throw error;
       mergeDailyRemote(sess, data&&typeof data==="object"?sessionFromRemote(data, st.id, st.code):null);
@@ -2388,27 +2447,102 @@ async function syncSessionRecord(st, sess){
    também quando quem finaliza é o aluno — é isso que alimenta o
    "treinou hoje" e o aviso do treinador. Falha não atrapalha finalizar:
    avisa que ficou neste aparelho e reenvia depois. */
-async function syncSession(st, dayName, comment){
+function prepareSession(st, dayName, comment){
   DB.sessions=DB.sessions||[];
-  let sess=DB.sessions.find(s=>s.studentId===st.id && s.date===todayISO());
+  let sess=DB.sessions.find(x=>x.studentId===st.id && x.date===todayISO());
   if(!sess){
     sess={id:uid(), studentId:st.id, studentCode:st.code, date:todayISO(),
-      dayName:dayName||"", comment:comment||""};
+      dayName:dayName||"", comment:"", effort:null};
     DB.sessions.push(sess);
   }
   if(dayName && sess.dayName && !sess.dayName.split(" + ").includes(dayName)) sess.dayName=sess.dayName+" + "+dayName;
   else if(dayName) sess.dayName=dayName;
-  if(comment && sess.comment && sess.comment!==comment) sess.comment=sess.comment+" | "+comment;
-  else if(comment) sess.comment=comment;
+  const clean=commentWithoutEffort(comment||"");
+  const base=commentWithoutEffort(sess.comment||"");
+  const merged=clean && base && !base.split(" | ").includes(clean)?base+" | "+clean:(clean||base);
+  sess.effort=sessionEffort(sess);
+  sess.comment=commentWithEffort(merged, sess.effort);
   sess.studentCode=st.code;
   sess.syncState=HAS_REMOTE?"pendente":"ok"; sess.syncError="";
   save();
+  return sess;
+}
+async function syncPreparedSession(st, sess){
   const ok=await syncSessionRecord(st, sess);
+  sess.effort=sessionEffort(sess);
   if(ok) knownSessionIds.add(sess.id);
-  if(!ok) toast("⚠️ Treino finalizado neste aparelho, mas ainda não chegou ao treinador: "
+  if(!ok) toast("⚠️ Treino concluído neste aparelho, mas ainda não chegou ao treinador: "
     +(sess.syncError||"tente de novo ao reabrir o app."));
   renderBackground();
   return ok;
+}
+async function syncSession(st, dayName, comment){
+  return syncPreparedSession(st, prepareSession(st, dayName, comment));
+}
+function finishSummary(st, day, startedAt){
+  const ids=new Set((day.exercises||[]).map(e=>e.id));
+  const logs=(DB.logs||[]).filter(l=>l.studentId===st.id&&l.date===todayISO()&&ids.has(l.exerciseId));
+  const exercisesDone=new Set(logs.map(l=>l.exerciseId)).size;
+  const parts=[day.name];
+  if(exercisesDone) parts.push(exercisesDone+(exercisesDone===1?" exercício":" exercícios"));
+  else if(day.exercises&&day.exercises.length) parts.push(day.exercises.length+(day.exercises.length===1?" exercício":" exercícios"));
+  if(logs.length) parts.push(logs.length+(logs.length===1?" série registrada":" séries registradas"));
+  const mins=startedAt?Math.round((Date.now()-startedAt)/60000):0;
+  if(mins>=1) parts.push(mins+" min");
+  return parts.join(" · ");
+}
+/* Ao finalizar: treino já fica concluído neste aparelho e a mensagem
+   aparece na hora. Um toque na sensação de esforço salva junto da
+   sessão; fechar sem responder mantém o treino concluído e sincroniza
+   do mesmo jeito. A sincronização sai no toque/fechamento para o
+   comentário ir uma vez só (a RPC combina comentários do dia). */
+function showWorkoutDone(st, day, sess, startedAt){
+  const old=$("#finishDoneOverlay"); if(old) old.remove();
+  const wrap=document.createElement("div");
+  wrap.id="finishDoneOverlay"; wrap.className="finish-done-overlay";
+  const current=sessionEffort(sess);
+  wrap.innerHTML=`<div class="finish-done-sheet" role="dialog" aria-modal="true" aria-label="Treino concluído">
+    <button class="btn ghost small finish-done-close" data-finish-close aria-label="Fechar">✕</button>
+    <div class="finish-done-emoji" aria-hidden="true">🎉</div>
+    <h2>Treino concluído!</h2>
+    <p class="finish-done-summary">${esc(finishSummary(st,day,startedAt))}</p>
+    <p class="finish-done-ask"><strong>Como foi a sensação de esforço?</strong><br><span class="muted">Um toque e pronto.</span></p>
+    <div class="effort-grid" role="group" aria-label="Sensação de esforço de 1 a 10">
+      ${Array.from({length:10},(_,i)=>i+1).map(v=>`<button type="button" class="effort-btn ${v===current?"active":""}" data-effort="${v}" aria-pressed="${v===current}" aria-label="Esforço ${v} de 10, ${effortLabel(v)}">${v}</button>`).join("")}
+    </div>
+    <div class="effort-scale"><span>1 · Leve</span><span>10 · Máximo</span></div>
+    <p class="finish-done-status" data-finish-status role="status" aria-live="polite">${current?"Esforço "+current+"/10 · "+effortLabel(current)+" registrado ✓":""}</p>
+    <button class="btn primary big finish-done-ok" data-finish-close>${current?"Fechar":"Concluir sem responder"}</button>
+  </div>`;
+  document.body.appendChild(wrap);
+  let sent=false;
+  const send=()=>{ if(sent) return; sent=true; syncPreparedSession(st,sess); };
+  const close=()=>{ send(); wrap.remove(); renderBackground(); };
+  wrap.querySelectorAll("[data-finish-close]").forEach(b=>b.onclick=close);
+  wrap.addEventListener("click",e=>{ if(e.target===wrap) close(); });
+  wrap.querySelectorAll("[data-effort]").forEach(b=>b.onclick=()=>{
+    const v=+b.dataset.effort;
+    sess.effort=v;
+    sess.comment=commentWithEffort(sess.comment, v);
+    sess.syncState=HAS_REMOTE?"pendente":"ok"; sess.syncError="";
+    save();
+    wrap.querySelectorAll("[data-effort]").forEach(x=>{
+      const on=+x.dataset.effort===v;
+      x.classList.toggle("active",on); x.setAttribute("aria-pressed",String(on));
+    });
+    const status=wrap.querySelector("[data-finish-status]");
+    if(status) status.textContent="Esforço "+v+"/10 · "+effortLabel(v)+" registrado ✓";
+    const ok=wrap.querySelector(".finish-done-ok"); if(ok) ok.textContent="Fechar";
+    send();
+  });
+  const first=wrap.querySelector(current?".finish-done-ok":"[data-effort]");
+  if(first && first.focus) first.focus();
+}
+function finishWorkoutFlow(st, day, comment, startedAt){
+  const sess=prepareSession(st, day.name, comment||"");
+  execState=null; currentTab="progresso"; render(); window.scrollTo(0,0);
+  showWorkoutDone(st, day, sess, startedAt);
+  return sess;
 }
 let retryingAcomp=false;
 async function retryPendingAcomp(onlyStudent){
@@ -2424,18 +2558,9 @@ async function retryPendingAcomp(onlyStudent){
         if(await syncCheckin(st,c)) sent++;
       for(const h of (DB.habits||[]).filter(x=>x.studentId===st.id && isPendingDaily(x)))
         if(await syncHabits(st,h)) sent++;
-      /* Ciclo pendente sem hábito pendente (ex.: hábito já gravou e só o
-         cycle_start falhou numa versão anterior): reenvia junto do
-         hábito de hoje, criando um vazio se não houver. */
-      if(st.cycleSyncState==="erro" && !(DB.habits||[]).some(x=>x.studentId===st.id && isPendingDaily(x))){
-        let h=(DB.habits||[]).find(x=>x.studentId===st.id && x.date===todayISO());
-        if(!h){
-          h={id:uid(), studentId:st.id, studentCode:st.code, date:todayISO(),
-            cardio:null, steps:null, water:null, sleepH:null, syncState:"pendente"};
-          DB.habits=DB.habits||[]; DB.habits.push(h); save();
-        }
-        if(await syncHabits(st,h)) sent++;
-      }
+      /* Ciclo saiu da tela: pendência antiga dele não reenvia nem
+         cria hábito vazio; o dado que está no banco fica como está. */
+      if(st.cycleSyncState==="erro"){ st.cycleSyncState="ok"; st.cycleSyncError=""; }
       for(const sess of (DB.sessions||[]).filter(x=>x.studentId===st.id && isPendingDaily(x)))
         if(await syncSessionRecord(st,sess)){ sent++; knownSessionIds.add(sess.id); } // pendente deste aparelho não vira aviso novo
     }
@@ -2474,23 +2599,9 @@ async function refreshCheckinsHabits(st){
       mergePendingDaily(checkinRows.map(r=>checkinFromRemote(r, st.id, st.code)), prevCheckins, CHECKIN_FIELDS, null));
     DB.habits=(DB.habits||[]).filter(x=>x.studentId!==st.id).concat(
       mergePendingDaily(habitRows.map(r=>habitFromRemote(r, st.id, st.code)), prevHabits, HABIT_FIELDS, null));
-    /* cycle_start: pendente local (inclusive o de antes desta
-       sincronização, ainda sem marca) prevalece e é reenviado; sem
-       pendência, vale o que está no banco. */
-    if(remoteCycle!==undefined){
-      const cyclePending=st.cycleSyncState==="erro" || st.cycleSyncState==="pendente"
-        || (st.cycleStart && st.cycleStart!==remoteCycle && st.cycleSyncState!=="ok"
-            && prevHabits.some(x=>isPendingDaily(x)));
-      if(cyclePending){
-        st.cycleSyncState="erro";
-        if(!prevHabits.some(x=>isPendingDaily(x)) && !(DB.habits||[]).some(x=>x.studentId===st.id && isPendingDaily(x))){
-          DB.habits.push({id:uid(), studentId:st.id, studentCode:st.code, date:todayISO(),
-            cardio:null, steps:null, water:null, sleepH:null, syncState:"pendente"});
-        }
-      } else {
-        st.cycleStart=remoteCycle; st.cycleSyncState="ok"; st.cycleSyncError="";
-      }
-    }
+    /* cycle_start saiu da tela: vale o que está no banco, sem
+       reenviar pendência antiga nem criar hábito vazio. */
+    if(remoteCycle!==undefined){ st.cycleStart=remoteCycle; st.cycleSyncState="ok"; st.cycleSyncError=""; }
     save();
     await retryPendingAcomp(st);
     return true;
@@ -3043,7 +3154,7 @@ function bindBilling(st){
 
 /* Notificações: dentro do app sempre; do navegador quando o aparelho permite.
    Push com o app fechado exige servidor de push (VAPID) — ver README. */
-let knownMsgIds=new Set(), knownSessionIds=new Set(), knownCommentIds=new Set(), notifPollTimer=null, notifBaselineDone=false;
+let knownMsgIds=new Set(), knownSessionIds=new Set(), knownSessionEffort=new Map(), knownCommentIds=new Set(), notifPollTimer=null, notifBaselineDone=false;
 function notifiedKeys(){
   try{ return new Set(JSON.parse(localStorage.getItem("metodoRnotified")||"[]")); }catch(e){ return new Set(); }
 }
@@ -3085,7 +3196,8 @@ function collectAlerts(){
       .sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,8);
     recent.forEach(x=>{
       const s=DB.students.find(y=>y.id===x.studentId); if(!s) return;
-      alerts.push({key:"session:"+x.id,icon:"🏋️",text:s.name+" finalizou "+(x.dayName||"o treino")+" ("+dataBR2(x.date)+")",tab:"progresso",studentId:s.id});
+      const eff=effortText(x);
+      alerts.push({key:"session:"+x.id+(eff?":effort"+sessionEffort(x):""),icon:"🏋️",text:s.name+" finalizou "+(x.dayName||"o treino")+" ("+dataBR2(x.date)+")"+(eff?" · "+eff:""),tab:"progresso",studentId:s.id});
     });
   } else {
     const st=student();
@@ -3196,6 +3308,7 @@ async function subscribePushIfConfigured(){
 function snapshotKnown(){
   knownMsgIds=new Set((DB.messages||[]).map(m=>m.id));
   knownSessionIds=new Set((DB.sessions||[]).map(x=>x.id));
+  knownSessionEffort=new Map((DB.sessions||[]).map(x=>[x.id,sessionEffort(x)]));
   knownCommentIds=new Set((DB.comments||[]).map(c=>c.id));
   notifBaselineDone=true;
 }
@@ -3224,11 +3337,15 @@ function detectNewEvents(){
     toast("💬 Novo comentário"+(isTrainer()&&s?" de "+s.name:" do Ruan")+(c.exerciseName?" em "+c.exerciseName:"")+".");
   });
   if(isTrainer()) (DB.sessions||[]).forEach(x=>{
-    if(knownSessionIds.has(x.id)) return;
-    knownSessionIds.add(x.id);
+    const eff=sessionEffort(x), effBefore=knownSessionEffort.get(x.id);
+    const isNew=!knownSessionIds.has(x.id);
+    const effortArrived=!isNew && eff && eff!==effBefore;
+    knownSessionIds.add(x.id); knownSessionEffort.set(x.id,eff);
+    if(!isNew && !effortArrived) return;
     const s=DB.students.find(y=>y.id===x.studentId);
-    browserNotify("Método R 🏋️",(s?s.name:"Aluno")+" finalizou "+(x.dayName||"o treino")+".","session:"+x.id);
-    toast("🏋️ "+(s?s.name:"Aluno")+" finalizou o treino.");
+    const detail=(x.dayName||"o treino")+(eff?" · "+effortText(x):"");
+    browserNotify("Método R 🏋️",(s?s.name:"Aluno")+" finalizou "+detail+".","session:"+x.id+(eff?":effort"+eff:""));
+    toast("🏋️ "+(s?s.name:"Aluno")+" finalizou o treino"+(eff?" · "+effortText(x):"")+".");
   });
   // Vencimento: avisa 1x por vencimento (7 dias antes e no dia/atrasado).
   visibleAlerts().filter(a=>a.key.startsWith("due:")).forEach(a=>browserNotify("Método R 💳",a.text,a.key));
@@ -5484,11 +5601,9 @@ function bindExecucao(st,day){
     startTimer((e.rest??90),"✓ Série "+(si+1)+" registrada · Descanso");
   };
   const fin=$("#execFinish");
-  if(fin) fin.onclick=async()=>{
+  if(fin) fin.onclick=()=>{
     const comment=($("#execSessionComment")&&$("#execSessionComment").value.trim())||"";
-    execState=null; currentTab="progresso"; render(); window.scrollTo(0,0);
-    await syncSession(st, day.name, comment);
-    toast("Treino finalizado! 🎉");
+    finishWorkoutFlow(st, day, comment, execState&&execState.startedAt);
   };
   /* ⋮ ao lado de Registrar Série: trocar, sequência, descanso, técnica */
   const optsBtn=$("#execOptsBtn"), optsPanel=$("#execOptsPanel");
@@ -5577,7 +5692,7 @@ function bindExecucao(st,day){
     if(removeBtn) removeBtn.onclick=()=>{
       if(!confirm("Retirar "+e.name+"?")) return;
       day.exercises=day.exercises.filter(x=>x.id!==e.id);
-      execState=day.exercises.length?{studentId:st.id,dayId:day.id,idx:Math.min(idx,day.exercises.length-1),tab:"series"}:null;
+      execState=day.exercises.length?{studentId:st.id,dayId:day.id,idx:Math.min(idx,day.exercises.length-1),tab:"series",startedAt:Date.now()}:null;
       save(); render(); syncStudent(st);
     };
   }
@@ -5703,11 +5818,11 @@ function bindTreino(){
   const day=st.days[selectedDayIdx];
   if(execState && day && execState.dayId===day.id){ bindExecucao(st,day); return; }
   const startExec=$("#startExec");
-  if(startExec && day) startExec.onclick=()=>{execState={studentId:st.id,dayId:day.id,idx:0,tab:"series"};render();window.scrollTo(0,0);};
+  if(startExec && day) startExec.onclick=()=>{execState={studentId:st.id,dayId:day.id,idx:0,tab:"series",startedAt:Date.now()};render();window.scrollTo(0,0);};
   document.querySelectorAll("[data-exec-ex]").forEach(b=>b.onclick=()=>{
     const alvo=st.days.find(d=>d.id===b.dataset.execDayId)||day; if(!alvo) return;
     selectedDayIdx=st.days.findIndex(d=>d.id===alvo.id);
-    execState={studentId:st.id,dayId:alvo.id,idx:+b.dataset.execEx,tab:"series"}; render(); window.scrollTo(0,0);
+    execState={studentId:st.id,dayId:alvo.id,idx:+b.dataset.execEx,tab:"series",startedAt:Date.now()}; render(); window.scrollTo(0,0);
   });
   const acrescentarExercicio=()=>{ if(day) acrescentarExercicioEm(day); };
   const addEx=$("#addExercise"); if(addEx) addEx.onclick=acrescentarExercicio;
@@ -5718,7 +5833,7 @@ function bindTreino(){
     bindDurationControls(card,st,e);
     card.querySelectorAll("[data-aero-open]").forEach(btn=>btn.onclick=()=>{
       selectedDayIdx=st.days.findIndex(d=>d.id===cardDay.id);
-      execState={studentId:st.id,dayId:cardDay.id,idx:cardDay.exercises.findIndex(x=>x.id===e.id),tab:"series"};
+      execState={studentId:st.id,dayId:cardDay.id,idx:cardDay.exercises.findIndex(x=>x.id===e.id),tab:"series",startedAt:Date.now()};
       render(); window.scrollTo(0,0);
     });
     card.querySelectorAll("[data-save-set]").forEach(btn=>btn.onclick=()=>{
@@ -5913,11 +6028,9 @@ function bindTreino(){
     }
   });
   const finish=$("#finishWorkout");
-  if(finish) finish.onclick=async()=>{
+  if(finish) finish.onclick=()=>{
     const comment=$("#sessionComment").value.trim();
-    currentTab="progresso"; render();
-    await syncSession(st, day.name, comment);
-    toast("Treino finalizado! 🎉");
+    finishWorkoutFlow(st, day, comment, null);
   };
 }
 
@@ -6506,7 +6619,7 @@ function viewProgresso(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const sessions=DB.sessions.filter(s=>s.studentId===st.id);
   return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+photosCardHtml(st)+bodyChartsHtml(st)+`
-  <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`
+  <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(commentWithoutEffort(s.comment||""))}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`
   +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2></div>${viewAvaliacao({embedded:true})}</div>`:"");
 }
 function barChart(canvas, labels, values){
@@ -6926,23 +7039,23 @@ function bindAvaliacao(opts){
   });
 }
 
-/* Acompanhamento */
-function cyclePhase(st){
-  if(!st.cycleStart) return "";
-  if(!validISODate(st.cycleStart)) return "Data do ciclo inválida — confira o primeiro dia da última menstruação.";
-  const dias=Math.floor((new Date(todayISO()+"T12:00")-new Date(st.cycleStart+"T12:00"))/86400000);
-  if(dias<0) return "Data do ciclo no futuro — confira o primeiro dia da última menstruação.";
-  if(dias>45) return "Ciclo desatualizado (há "+dias+" dias) — atualize o primeiro dia da última menstruação.";
-  const day=dias%28+1;
-  const phase=day<=5?"menstrual":day<=13?"folicular":day<=16?"ovulatória":"lútea";
-  const tip={"menstrual":"respeite energia e dor; técnica e cargas moderadas","folicular":"boa janela para progredir carga","ovulatória":"força em alta; cuide das articulações","lútea":"sono e fome oscilam; mantenha constância"}[phase];
-  return `Dia ${day} do ciclo · fase ${phase} — ${tip}.`;
-}
+/* Acompanhamento — check-in limpo: como está hoje, dor, água em
+   litros e sono em horas. Ciclo/cardio/passos/hábitos saíram da tela
+   (dados antigos preservados no banco). */
 function viewAcomp(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const ckHoje=(DB.checkins||[]).find(c=>c.studentId===st.id && c.date===todayISO())||{};
   const habHoje=(DB.habits||[]).find(h=>h.studentId===st.id && h.date===todayISO())||{};
   const val=v=>(v===null||v===undefined)?"":esc(v);
+  const fmt=(v,suf)=>v===null||v===undefined?"-":String(v).replace(".",",")+suf;
+  const porData={};
+  (DB.checkins||[]).filter(c=>c.studentId===st.id).forEach(c=>{ porData[c.date]={...(porData[c.date]||{}),ck:c}; });
+  (DB.habits||[]).filter(h=>h.studentId===st.id).forEach(h=>{ porData[h.date]={...(porData[h.date]||{}),hab:h}; });
+  const historico=Object.keys(porData).sort().reverse().slice(0,7).map(d=>{
+    const {ck={},hab={}}=porData[d];
+    const pendente=ck.syncState==="erro"||hab.syncState==="erro";
+    return `<tr><td>${dataBR2(d)}</td><td>${ck.energy?esc(energyLabel(ck.energy)):"-"}</td><td>${ck.pain??"-"}/5</td><td>${ck.joint??"-"}/5</td><td>${fmt(hab.water," L")}</td><td>${fmt(hab.sleepH,"h")}</td><td>${pendente?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`;
+  }).join("");
   return studentPicker()+billingCardHtml(st)+`
   <details class="card section" open><summary>Check-in</summary>
     <div class="energy-field">
@@ -6955,24 +7068,12 @@ function viewAcomp(){
     <div class="grid">
       <label>Dor muscular 1-5<input id="ckPain" type="number" min="1" max="5" value="${val(ckHoje.pain)}"></label>
       <label>Dor articular 1-5<input id="ckJoint" type="number" min="1" max="5" value="${val(ckHoje.joint)}"></label>
-      <label>Sono 1-5<input id="ckSleep" type="number" min="1" max="5" value="${val(ckHoje.sleep)}"></label>
+      <label>Água (litros)<input id="ckWater" type="text" inputmode="decimal" placeholder="Ex.: 2,5" value="${val(habHoje.water)}"></label>
+      <label>Sono (horas)<input id="ckSleepH" type="text" inputmode="decimal" placeholder="Ex.: 7,5" value="${val(habHoje.sleepH)}"></label>
     </div>
     <button class="btn primary" id="saveCheckin">Salvar check-in</button>
-    ${ckHoje.syncState==="erro"?`<p class="sync-warn">⚠️ Check-in de hoje só neste aparelho: ${esc(ckHoje.syncError||"será reenviado ao reabrir o app.")}</p>`:""}
-    <table><tr><th>Data</th><th>Estado</th><th>Dor muscular</th><th>Dor articular</th><th>Sono</th><th></th></tr>${(DB.checkins||[]).filter(c=>c.studentId===st.id).slice(-6).reverse().map(c=>`<tr><td>${dataBR2(c.date)}</td><td>${c.energy?esc(energyLabel(c.energy)):"-"}</td><td>${esc(c.pain??"-")}/5</td><td>${c.joint??"-"}/5</td><td>${c.sleep??"-"}/5</td><td>${c.syncState==="erro"?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`).join("")}</table>
-  </details>
-  <details class="card section"><summary>Ciclo, cardio e hábitos</summary>
-    <label>Primeiro dia da última menstruação<input id="cycleStart" type="date" value="${esc(st.cycleStart)}"></label>
-    <p class="muted">${esc(cyclePhase(st))}</p>
-    <div class="grid">
-      <label>Cardio hoje (min)<input id="habCardio" type="number" min="0" value="${val(habHoje.cardio)}"></label>
-      <label>Passos<input id="habSteps" type="number" min="0" value="${val(habHoje.steps)}"></label>
-      <label>Água (copos)<input id="habWater" type="number" min="0" value="${val(habHoje.water)}"></label>
-      <label>Sono (horas)<input id="habSleepH" type="number" step="0.5" min="0" value="${val(habHoje.sleepH)}"></label>
-    </div>
-    <button class="btn primary" id="saveHabits">Salvar hoje</button>
-    ${habHoje.syncState==="erro"||st.cycleSyncState==="erro"?`<p class="sync-warn">⚠️ Hábitos/ciclo de hoje só neste aparelho: ${esc(habHoje.syncError||st.cycleSyncError||"será reenviado ao reabrir o app.")}</p>`:""}
-    <table><tr><th>Data</th><th>Cardio</th><th>Passos</th><th>Água</th><th>Sono</th></tr>${(DB.habits||[]).filter(h=>h.studentId===st.id).slice(-7).reverse().map(h=>`<tr><td>${dataBR2(h.date)}</td><td>${h.cardio??"-"} min</td><td>${h.steps??"-"}</td><td>${h.water??"-"}</td><td>${h.sleepH??"-"}h</td></tr>`).join("")}</table>
+    ${ckHoje.syncState==="erro"||habHoje.syncState==="erro"?`<p class="sync-warn">⚠️ Check-in de hoje só neste aparelho: ${esc(ckHoje.syncError||habHoje.syncError||"será reenviado ao reabrir o app.")}</p>`:""}
+    <table><tr><th>Data</th><th>Estado</th><th>Dor muscular</th><th>Dor articular</th><th>Água</th><th>Sono</th><th></th></tr>${historico}</table>
   </details>
   ${photosCardHtml(st)}`;
 }
@@ -6990,47 +7091,48 @@ function bindAcomp(){
     });
   });
   $("#saveCheckin").onclick=async()=>{
-    const v=id=>{const x=$(id).value;return x===""?null:+x;};
-    DB.checkins=DB.checkins||[];
-    const novo={energy:v("#ckEnergy"),pain:v("#ckPain"),joint:v("#ckJoint"),sleep:v("#ckSleep")};
-    const faixa=(x,min,max)=>x===null||(Number.isInteger(x)&&x>=min&&x<=max);
-    if(!faixa(novo.energy,1,5)||!faixa(novo.pain,1,5)||!faixa(novo.joint,1,5)||!faixa(novo.sleep,1,5))
-      return toast("⚠️ Confira os valores: estado, dor e sono de 1 a 5.");
-    if(Object.values(novo).every(x=>x===null)) return toast("Preencha pelo menos um campo do check-in.");
-    let c=DB.checkins.find(x=>x.studentId===st.id && x.date===todayISO());
-    if(!c){ c={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO()}; DB.checkins.push(c); }
-    /* Só estado/dor/sono mudam aqui; medidas antigas ficam intactas. */
-    CHECKIN_FORM_FIELDS.forEach(f=>{ c[f]=novo[f]; }); // campo limpo apaga de verdade
-    c.studentCode=st.code; c.syncState=HAS_REMOTE?"pendente":"ok"; c.syncError="";
+    const v=id=>{const x=$(id).value.trim().replace(",",".");return x===""?null:+x;};
+    const novo={energy:v("#ckEnergy"),pain:v("#ckPain"),joint:v("#ckJoint")};
+    const aguaSono={water:v("#ckWater"),sleepH:v("#ckSleepH")};
+    const faixaInt=x=>x===null||(Number.isInteger(x)&&x>=1&&x<=5);
+    if(!faixaInt(novo.energy)||!faixaInt(novo.pain)||!faixaInt(novo.joint))
+      return toast("⚠️ Confira os valores: estado e dor de 1 a 5.");
+    if(aguaSono.water!==null&&!(aguaSono.water>=0&&aguaSono.water<=5))
+      return toast("⚠️ Água em litros, de 0 a 5 — ex.: 2,5.");
+    if(aguaSono.sleepH!==null&&!(aguaSono.sleepH>=0&&aguaSono.sleepH<=24))
+      return toast("⚠️ Sono em horas, de 0 a 24 — ex.: 7,5.");
+    const temCheckin=Object.values(novo).some(x=>x!==null);
+    const temAguaSono=Object.values(aguaSono).some(x=>x!==null);
+    if(!temCheckin&&!temAguaSono) return toast("Preencha pelo menos um campo do check-in.");
+    /* Um botão salva tudo. Parte vazia não apaga o que já estava:
+       só grava estado/dor se algo foi preenchido, e água/sono idem.
+       Medidas, sono 1-5, cardio, passos e ciclo antigos são
+       preservados nas sincronizações. */
+    let c=null,h=null;
+    if(temCheckin){
+      DB.checkins=DB.checkins||[];
+      c=DB.checkins.find(x=>x.studentId===st.id && x.date===todayISO());
+      if(!c){ c={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO()}; DB.checkins.push(c); }
+      CHECKIN_FORM_FIELDS.forEach(f=>{ c[f]=novo[f]; });
+      c.studentCode=st.code; c.syncState=HAS_REMOTE?"pendente":"ok"; c.syncError="";
+    }
+    if(temAguaSono){
+      DB.habits=DB.habits||[];
+      h=DB.habits.find(x=>x.studentId===st.id && x.date===todayISO());
+      if(!h){ h={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO(),cardio:null,steps:null}; DB.habits.push(h); }
+      h.water=aguaSono.water===null?null:+aguaSono.water.toFixed(1);
+      h.sleepH=aguaSono.sleepH;
+      h.studentCode=st.code; h.syncState=HAS_REMOTE?"pendente":"ok"; h.syncError="";
+    }
     save(); render();
-    const ok=await syncCheckin(st,c);
+    const resultados=[];
+    if(c) resultados.push(await syncCheckin(st,c));
+    if(h) resultados.push(await syncHabits(st,h));
+    const ok=resultados.every(Boolean);
     toast(ok ? "Check-in salvo ✓"
-      : "⚠️ Check-in ficou neste aparelho e ainda não chegou: "+(c.syncError||"tente de novo ao reabrir o app."));
+      : "⚠️ Check-in ficou neste aparelho e ainda não chegou: "+((c&&c.syncError)||(h&&h.syncError)||"tente de novo ao reabrir o app."));
     render();
   };
-  $("#saveHabits").onclick=async()=>{
-    const cycleVal=$("#cycleStart").value;
-    const v=id=>{const x=$(id).value;return x===""?null:+x;};
-    DB.habits=DB.habits||[];
-    const novo={cardio:v("#habCardio"),steps:v("#habSteps"),water:v("#habWater"),sleepH:v("#habSleepH")};
-    const faixa=(x,min,max,int)=>x===null||(x>=min&&x<=max&&(!int||Number.isInteger(x)));
-    if(!faixa(novo.cardio,0,1440,true)||!faixa(novo.steps,0,200000,true)||!faixa(novo.water,0,50,false)||!faixa(novo.sleepH,0,24,false))
-      return toast("⚠️ Confira os hábitos: cardio/passos inteiros e valores dentro da faixa.");
-    if(cycleVal && (!validISODate(cycleVal)||cycleVal>todayISO())) return toast("⚠️ Data do ciclo inválida ou no futuro — confira.");
-    if(Object.values(novo).every(x=>x===null) && !cycleVal) return toast("Preencha pelo menos um hábito ou a data do ciclo.");
-    st.cycleStart=cycleVal;
-    st.cycleSyncState=HAS_REMOTE?"pendente":"ok"; st.cycleSyncError="";
-    let h=DB.habits.find(x=>x.studentId===st.id && x.date===todayISO());
-    if(!h){ h={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO()}; DB.habits.push(h); }
-    HABIT_FIELDS.forEach(f=>{ h[f]=novo[f]; });
-    h.studentCode=st.code; h.syncState=HAS_REMOTE?"pendente":"ok"; h.syncError="";
-    save(); render();
-    const ok=await syncHabits(st,h);
-    toast(ok ? "Salvo ✓"
-      : "⚠️ Hábitos/ciclo ficaram neste aparelho e ainda não chegaram: "+(h.syncError||"tente de novo ao reabrir o app."));
-    render();
-  };
-
 }
 
 /* Ao abrir/recarregar o app:
@@ -7096,8 +7198,6 @@ async function restaurarSessaoOuConvite(){
 }
 bootStarted=true;
 restaurarSessaoOuConvite();
-
-
 </script>
 <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
