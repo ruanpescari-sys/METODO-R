@@ -569,6 +569,31 @@ table{display:block;overflow-x:auto;max-width:100%}
 .add-day-btn{width:100%;padding:14px;min-height:52px;margin:2px 0 12px;border-style:dashed}
 .plan-full .add-day-btn{margin-top:10px}
 .new-student-actions .big-action{flex:1 1 190px;padding:14px;min-height:52px}
+
+/* Evolução por exercício estilo PersonalGO: gráfico grande, métrica/período, toque no ponto */
+.evo-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.evo-summary .kpi{padding:11px 10px}.evo-summary .kpi b{font-size:1.25rem}
+@media(max-width:640px){.evo-summary{grid-template-columns:repeat(2,1fr)}}
+.evo-controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.evo-seg{display:flex;flex:1 1 230px;background:#0d1d33;border:1px solid var(--line);border-radius:999px;padding:4px;gap:4px}
+.evo-seg-period{flex:1 1 190px}
+.evo-seg-btn{flex:1;min-height:42px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-weight:800;font-size:.92rem;cursor:pointer;padding:8px 6px}
+.evo-seg-btn.active{background:var(--gold);color:var(--navy)}
+.evo-chart-title{margin:14px 0 8px;font-size:1rem}
+.evo-chart-wrap{background:#0d1d33;border:1px solid var(--line);border-radius:16px;padding:8px 4px 2px}
+.evo-chart{width:100%;height:auto;display:block}
+.evo-grid{stroke:rgba(169,184,204,.22);stroke-width:1}
+.evo-axis{fill:#a9b8cc;font-size:11px;font-family:system-ui}
+.evo-line{fill:none;stroke:#d4af37;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round}
+.evo-point{cursor:pointer;outline:none}
+.evo-point .evo-hit{fill:transparent}
+.evo-point .evo-dot{fill:#0d1d33;stroke:#d4af37;stroke-width:2.5}
+.evo-point.selected .evo-dot{fill:#d4af37;stroke:#fff3c4;stroke-width:2}
+.evo-point:focus .evo-dot{stroke:#fff;stroke-width:3}
+.evo-value{fill:#f2f5fa;font-size:13px;font-weight:800;font-family:system-ui}
+.evo-detail{margin:10px 0 4px;background:rgba(212,175,55,.12);border:1px solid rgba(212,175,55,.55);border-radius:12px;padding:11px 13px;font-weight:750;text-align:center}
+.evo-empty{text-align:center;padding:22px 14px;border:1px dashed var(--line);border-radius:16px;color:var(--muted);font-size:1.6rem}
+.evo-empty p{font-size:.98rem;line-height:1.5;margin:8px 0 0}
 </style>
 </head>
 <body>
@@ -823,7 +848,10 @@ let selectedDayIdx = null;
 let planViewMode = "dia";
 let execState = null;
 let execCommentPrefill = "";
-let progressoExercicio = null; // exercício selecionado na aba Evolução (nome) // modo execução: {dayId, idx, tab:"series"|"comentarios"} // treinador: "dia" (abas por divisão) | "completo" (todos os dias juntos)
+let progressoExercicio = null;
+let evoMetric = "carga"; // carga | volume | reps | tempo
+let evoPeriod = "tudo"; // tudo | 30 | 90
+let evoSelectedDate = null; // exercício selecionado na aba Evolução (nome) // modo execução: {dayId, idx, tab:"series"|"comentarios"} // treinador: "dia" (abas por divisão) | "completo" (todos os dias juntos)
 let collapsedPlanDays = new Set(); // planejamento completo: dias minimizados (chave alunoId:diaId)
 try{ collapsedPlanDays = new Set(JSON.parse(localStorage.getItem("metodoRcollapsedDays")||"[]")); }catch(e){}
 function saveCollapsedPlanDays(){ try{ localStorage.setItem("metodoRcollapsedDays", JSON.stringify([...collapsedPlanDays])); }catch(e){} }
@@ -5364,7 +5392,7 @@ function bindExecucao(st,day){
       if(siT===undefined) return toast("Todos os blocos de tempo já foram concluídos ✓");
       stopAeroTimer();
       DB.logs=DB.logs.filter(l=>!(l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()&&l.setIndex===siT));
-      DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:siT,load:0,reps:1,rir:null,syncState:"pendente"});
+      DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:siT,load:0,reps:1,duration:durationOf(e),rir:null,syncState:"pendente"});
       save(); syncSetLog(st,e,siT,0,1,null);
       toast("⏱️ Bloco "+(siT+1)+" concluído ✓ ("+fmtDuration(durationOf(e))+")");
       render();
@@ -5649,7 +5677,7 @@ function bindTreino(){
           save(); syncDeleteSetLog(st,e,si);
           toast("Bloco "+(si+1)+" desfeito"); render(); return;
         }
-        DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:si,load:0,reps:1,rir:null,syncState:"pendente"});
+        DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:si,load:0,reps:1,duration:durationOf(e),rir:null,syncState:"pendente"});
         save(); syncSetLog(st,e,si,0,1,null);
         toast("⏱️ Bloco "+(si+1)+" concluído ✓ ("+fmtDuration(durationOf(e))+")");
         render();
@@ -6040,68 +6068,144 @@ function bodyChartsHtml(st){
 }
 
 
-/* Evolução por exercício: gráficos de carga, volume load e reps ao longo do tempo */
+/* Evolução por exercício — leitura limpa estilo PersonalGO:
+   um gráfico grande, métrica alternável, toque no ponto mostra o treino. */
 const exKey=name=>normExName(name);
 function exerciseOptionsFor(st){
   const map=new Map();
-  const add=(name,group)=>{
+  const add=(name,group,duration)=>{
     const k=exKey(name); if(!k) return;
-    if(!map.has(k)) map.set(k,{name:String(name).trim(),group:group||"",logs:0,last:""});
-    const o=map.get(k); if(group && !o.group) o.group=group;
+    if(!map.has(k)) map.set(k,{name:String(name).trim(),group:group||"",logs:0,last:"",duration:0,timed:false});
+    const o=map.get(k);
+    if(group && !o.group) o.group=group;
+    if(+duration>0){ o.duration=Math.round(+duration); o.timed=true; }
+    if(o.group==="Aeróbico") o.timed=true;
   };
-  (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>add(e.name,e.group)));
+  (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>add(e.name,e.group,durationOf(e))));
   DB.logs.filter(l=>l.studentId===st.id).forEach(l=>{
-    add(l.exerciseName,l.group);
+    add(l.exerciseName,l.group,l.duration);
     const o=map.get(exKey(l.exerciseName)); o.logs++; if(l.date>o.last) o.last=l.date;
   });
   return [...map.values()].sort((a,b)=>(b.logs-a.logs)||a.name.localeCompare(b.name,"pt-BR"));
 }
-function exerciseSeries(st,name){
+function exerciseSeries(st,name,opt){
   const byDate={};
+  const fallbackDuration=(opt&&opt.duration)||0;
   DB.logs.filter(l=>l.studentId===st.id && exKey(l.exerciseName)===exKey(name)).forEach(l=>{
-    const d=byDate[l.date]||(byDate[l.date]={date:l.date,sets:0,reps:0,volume:0,maxLoad:0,bestReps:0});
+    const d=byDate[l.date]||(byDate[l.date]={date:l.date,sets:0,reps:0,volume:0,maxLoad:0,bestReps:0,minutes:0});
     const load=+l.load||0, reps=+l.reps||0;
     d.sets++; d.reps+=reps; d.volume+=load*reps;
+    d.minutes+=((+l.duration||fallbackDuration)||0)/60;
     if(load>d.maxLoad || (load===d.maxLoad && reps>d.bestReps)){ d.maxLoad=load; d.bestReps=reps; }
   });
   return Object.values(byDate).sort((a,b)=>a.date.localeCompare(b.date));
 }
 function openExerciseEvolution(name){
-  progressoExercicio=name; execState=null; currentTab="progresso"; render();
+  progressoExercicio=name; evoSelectedDate=null; execState=null; currentTab="progresso"; render();
   const c=document.querySelector("#exEvolutionCard");
   if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"})); else window.scrollTo(0,0);
 }
 function bindEvoButtons(){
   document.querySelectorAll("[data-evo-ex]").forEach(b=>b.onclick=()=>openExerciseEvolution(b.dataset.evoEx));
 }
+const EVO_METRICS={
+  carga:{label:"Carga",title:"Carga máxima",unit:" kg",value:d=>d.maxLoad,fmt:v=>fmt1(v)+" kg"},
+  volume:{label:"Volume",title:"Volume load",unit:" kg",value:d=>d.volume,fmt:v=>Math.round(v).toLocaleString("pt-BR")+" kg"},
+  reps:{label:"Repetições",title:"Repetições no treino",unit:" reps",value:d=>d.reps,fmt:v=>Math.round(v)+" reps"},
+  tempo:{label:"⏱️ Tempo",title:"Tempo por sessão",unit:" min",value:d=>d.minutes,fmt:v=>fmt1(v)+" min"}
+};
+function evoFiltered(serie){
+  if(evoPeriod==="tudo" || serie.length<2) return serie;
+  const days=+evoPeriod;
+  const anchor=new Date(serie[serie.length-1].date+"T12:00");
+  const cutoff=new Date(anchor); cutoff.setDate(cutoff.getDate()-(days-1));
+  const iso=cutoff.getFullYear()+"-"+String(cutoff.getMonth()+1).padStart(2,"0")+"-"+String(cutoff.getDate()).padStart(2,"0");
+  const out=serie.filter(d=>d.date>=iso);
+  return out.length?out:serie.slice(-1);
+}
+function evoDetailText(d,timed){
+  if(!d) return "";
+  if(timed) return `${dataBR(d.date)} · ⏱️ ${fmt1(d.minutes)} min · ${d.sets} bloco(s) concluído(s)`;
+  return `${dataBR(d.date)} · ${fmt1(d.maxLoad)} kg × ${d.bestReps} reps · ${d.sets} série(s) · ${d.reps} reps no treino · volume ${Math.round(d.volume).toLocaleString("pt-BR")} kg`;
+}
+function evoChartSvg(serie,metric,timed){
+  const cfg=EVO_METRICS[metric];
+  const values=serie.map(cfg.value);
+  const W=360,H=260,padL=44,padR=16,padT=24,padB=38;
+  let min=Math.min(...values), max=Math.max(...values);
+  if(min===max){ min=Math.max(0,min-(min?min*0.15:1)); max=max+(max?max*0.15:1); }
+  const folga=(max-min)*0.18; min=Math.max(0,min-folga); max=max+folga;
+  const X=i=>serie.length===1?(padL+(W-padL-padR)/2):padL+(W-padL-padR)*i/(serie.length-1);
+  const Y=v=>padT+(H-padT-padB)*(1-(v-min)/(max-min));
+  const pts=values.map((v,i)=>[X(i),Y(v)]);
+  const line=pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
+  const area=line+` L${pts[pts.length-1][0].toFixed(1)} ${H-padB} L${pts[0][0].toFixed(1)} ${H-padB} Z`;
+  const grid=[0,0.5,1].map(t=>{
+    const v=min+(max-min)*t, y=Y(v);
+    return `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" class="evo-grid"/><text x="${padL-6}" y="${y+4}" class="evo-axis" text-anchor="end">${esc(cfg.fmt(v).replace(cfg.unit,""))}</text>`;
+  }).join("");
+  const step=Math.max(1,Math.ceil(serie.length/5));
+  const selected=serie.some(d=>d.date===evoSelectedDate)?evoSelectedDate:serie[serie.length-1].date;
+  const points=serie.map((d,i)=>{
+    const v=values[i], isSel=d.date===selected;
+    const showDate=i%step===0||i===serie.length-1||isSel;
+    return `<g class="evo-point${isSel?" selected":""}" data-evo-point="${esc(d.date)}" tabindex="0" role="button" aria-label="${esc(evoDetailText(d,timed))}">
+      <title>${esc(evoDetailText(d,timed))}</title>
+      <circle class="evo-hit" cx="${pts[i][0]}" cy="${pts[i][1]}" r="20"></circle>
+      <circle class="evo-dot" cx="${pts[i][0]}" cy="${pts[i][1]}" r="${isSel?7:5.5}"></circle>
+      ${isSel?`<text x="${pts[i][0]}" y="${Math.max(14,pts[i][1]-14)}" class="evo-value" text-anchor="middle">${esc(cfg.fmt(v))}</text>`:""}
+      ${showDate?`<text x="${pts[i][0]}" y="${H-12}" class="evo-axis" text-anchor="middle">${esc(dataBR(d.date).slice(0,5))}</text>`:""}
+    </g>`;
+  }).join("");
+  return `<div class="evo-chart-wrap"><svg class="evo-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de ${esc(cfg.title)}">
+    <defs><linearGradient id="evoAreaGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d4af37" stop-opacity=".38"/><stop offset="100%" stop-color="#d4af37" stop-opacity=".02"/>
+    </linearGradient></defs>
+    ${grid}<path d="${area}" fill="url(#evoAreaGrad)"/><path d="${line}" class="evo-line"/>${points}
+  </svg></div>`;
+}
 function exerciseEvolutionHtml(st){
   const opts=exerciseOptionsFor(st);
   if(!opts.length) return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>
-    <p class="muted">Monte o treino e registre séries para ver os gráficos de cada exercício aqui.</p></div>`;
+    <div class="evo-empty">🏋️<p><strong>Nenhum exercício ainda.</strong><br>Monte o treino e registre as séries — o gráfico de evolução aparece aqui.</p></div></div>`;
   let sel=opts.find(o=>exKey(o.name)===exKey(progressoExercicio));
   if(!sel){ sel=opts.find(o=>o.logs>0)||opts[0]; progressoExercicio=sel.name; }
-  const serie=exerciseSeries(st,sel.name);
+  const timed=!!sel.timed;
+  if(timed && evoMetric!=="tempo") evoMetric="tempo";
+  if(!timed && evoMetric==="tempo") evoMetric="carga";
+  const serieAll=exerciseSeries(st,sel.name,sel);
   const select=`<label class="evo-select">Exercício<select id="evoExerciseSel" aria-label="Escolher exercício para ver a evolução">
     ${opts.map(o=>`<option value="${esc(o.name)}" ${exKey(o.name)===exKey(sel.name)?"selected":""}>${esc(o.name)}${o.group?" · "+esc(o.group):""}${o.logs?"":" · sem registros"}</option>`).join("")}
   </select></label>`;
-  if(!serie.length) return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>${select}
-    <p class="muted">Ainda sem séries registradas de <strong>${esc(sel.name)}</strong>. Registre no treino e os gráficos de carga, volume load e repetições aparecem aqui.</p></div>`;
+  if(!serieAll.length) return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>${select}
+    <div class="evo-empty">📈<p><strong>Ainda sem registros de ${esc(sel.name)}.</strong><br>${timed?"Conclua o tempo no treino e o gráfico de minutos por sessão aparece aqui.":"Registre as séries no treino e os gráficos de carga, volume e repetições aparecem aqui."}</p></div></div>`;
+  const serie=evoFiltered(serieAll);
+  const cfg=EVO_METRICS[evoMetric];
   const first=serie[0], last=serie[serie.length-1];
-  const record=serie.reduce((a,d)=>d.maxLoad>a.maxLoad?d:a,serie[0]);
-  const deltaCarga=first.maxLoad>0?((last.maxLoad-first.maxLoad)/first.maxLoad*100):null;
-  const chart=(id,title,sub)=>`<h3>${title}</h3><canvas class="chart" id="${id}"></canvas><p class="muted">${sub}</p>`;
+  const record=serieAll.reduce((a,d)=>cfg.value(d)>cfg.value(a)?d:a,serieAll[0]);
+  const firstVal=cfg.value(first), lastVal=cfg.value(last);
+  const delta=firstVal>0?((lastVal-firstVal)/firstVal*100):null;
+  const selected=serie.find(d=>d.date===evoSelectedDate)||last;
+  const metricKeys=timed?["tempo"]:["carga","volume","reps"];
+  const metricBtns=metricKeys.map(k=>`<button type="button" class="evo-seg-btn${evoMetric===k?" active":""}" data-evo-metric="${k}" aria-pressed="${evoMetric===k}">${EVO_METRICS[k].label}</button>`).join("");
+  const periodBtns=[["tudo","Tudo"],["30","30 dias"],["90","90 dias"]].map(([k,label])=>`<button type="button" class="evo-seg-btn${evoPeriod===k?" active":""}" data-evo-period="${k}" aria-pressed="${evoPeriod===k}">${label}</button>`).join("");
   return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>${select}
-    <div class="grid">
-      <div class="kpi"><b>${fmt1(record.maxLoad)} kg</b>recorde de carga · ${dataBR(record.date)} (${record.bestReps} reps)</div>
-      <div class="kpi"><b>${fmt1(last.maxLoad)} kg</b>última carga · ${dataBR(last.date)}${deltaCarga!==null&&serie.length>1?` (${deltaCarga>=0?"+":""}${fmt1(deltaCarga)}% desde o início)`:""}</div>
-      <div class="kpi"><b>${serie.length}</b>treino(s) registrado(s)</div>
+    <div class="evo-summary">
+      <div class="kpi"><b>${cfg.fmt(cfg.value(record))}</b>recorde · ${dataBR(record.date)}</div>
+      <div class="kpi"><b>${cfg.fmt(cfg.value(serieAll[serieAll.length-1]))}</b>${timed?"último tempo":evoMetric==="volume"?"último volume":evoMetric==="reps"?"últimas repetições":"última carga"} · ${dataBR(serieAll[serieAll.length-1].date)}</div>
+      <div class="kpi"><b>${delta===null||serie.length<2?"—":(delta>=0?"+":"")+fmt1(delta)+"%"}</b>evolução no período</div>
+      <div class="kpi"><b>${serie.length}</b>treino(s) no período</div>
     </div>
-    ${chart("chartExLoad","Carga máxima (kg)",`${dataBR(first.date)}: ${fmt1(first.maxLoad)} kg → ${dataBR(last.date)}: ${fmt1(last.maxLoad)} kg`)}
-    ${chart("chartExVolume","Volume load (kg)",`${dataBR(first.date)}: ${first.volume.toLocaleString("pt-BR")} kg → ${dataBR(last.date)}: ${last.volume.toLocaleString("pt-BR")} kg`)}
-    ${chart("chartExReps","Repetições no treino",`${dataBR(first.date)}: ${first.reps} reps → ${dataBR(last.date)}: ${last.reps} reps`)}
-    ${serie.length<2?'<p class="muted">Primeiro registro feito ✓ — a partir do segundo treino deste exercício, os gráficos mostram a evolução.</p>':""}
+    <div class="evo-controls">
+      <div class="evo-seg" role="group" aria-label="Métrica do gráfico">${metricBtns}</div>
+      <div class="evo-seg evo-seg-period" role="group" aria-label="Período do gráfico">${periodBtns}</div>
+    </div>
+    <h3 class="evo-chart-title">${cfg.title} <span class="muted">· toque num ponto</span></h3>
+    ${evoChartSvg(serie,evoMetric,timed)}
+    <p class="evo-detail" id="evoDetail" aria-live="polite">${esc(evoDetailText(selected,timed))}</p>
+    ${serie.length<2?'<p class="muted">Primeiro registro feito ✓ — a partir do segundo treino deste exercício, a linha mostra a evolução.</p>':""}
     <details class="section"><summary>Histórico de ${esc(sel.name)}</summary>
-    ${serie.slice().reverse().slice(0,14).map(d=>`<div class="list-item"><span>${dataBR(d.date)} — ${d.sets} série(s) · ${d.reps} reps</span><span class="muted">${fmt1(d.maxLoad)} kg · ${d.volume.toLocaleString("pt-BR")} kg</span></div>`).join("")}
+    ${serieAll.slice().reverse().slice(0,14).map(d=>`<div class="list-item"><span>${dataBR(d.date)} — ${d.sets} ${timed?"bloco(s)":"série(s)"}${timed?"":" · "+d.reps+" reps"}</span><span class="muted">${timed?"⏱️ "+fmt1(d.minutes)+" min":fmt1(d.maxLoad)+" kg · "+Math.round(d.volume).toLocaleString("pt-BR")+" kg"}</span></div>`).join("")}
     </details></div>`;
 }
 function lineChart(canvas, labels, values){
@@ -6188,15 +6292,34 @@ function drawCharts(){
   drawBody("#chartMassaMagra","leanMass"); drawBody("#chartMassaGorda","fatMass");
   drawBody("#chartCintura","waist");
   const evoSel=$("#evoExerciseSel");
-  if(evoSel) evoSel.onchange=()=>{ progressoExercicio=evoSel.value; render();
-    const c=$("#exEvolutionCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"})); };
-  if(progressoExercicio){
-    const serie=exerciseSeries(st,progressoExercicio);
-    const labels=serie.map(d=>dataBR(d.date).slice(0,5));
-    lineChart($("#chartExLoad"),labels,serie.map(d=>d.maxLoad));
-    lineChart($("#chartExVolume"),labels,serie.map(d=>d.volume));
-    lineChart($("#chartExReps"),labels,serie.map(d=>d.reps));
-  }
+  const renderEvoKeep=()=>{
+    const card=$("#exEvolutionCard");
+    const top=card?card.getBoundingClientRect().top:0;
+    render();
+    const card2=$("#exEvolutionCard");
+    if(card2) window.scrollBy(0,card2.getBoundingClientRect().top-top);
+  };
+  if(evoSel) evoSel.onchange=()=>{ progressoExercicio=evoSel.value; evoSelectedDate=null; renderEvoKeep(); };
+  document.querySelectorAll("[data-evo-metric]").forEach(b=>b.onclick=()=>{ evoMetric=b.dataset.evoMetric; renderEvoKeep(); });
+  document.querySelectorAll("[data-evo-period]").forEach(b=>b.onclick=()=>{ evoPeriod=b.dataset.evoPeriod; evoSelectedDate=null; renderEvoKeep(); });
+  document.querySelectorAll("[data-evo-point]").forEach(g=>{
+    const pick=()=>{
+      evoSelectedDate=g.dataset.evoPoint;
+      const opts=exerciseOptionsFor(st);
+      const sel=opts.find(o=>exKey(o.name)===exKey(progressoExercicio));
+      const serie=exerciseSeries(st,progressoExercicio,sel);
+      const d=serie.find(x=>x.date===evoSelectedDate);
+      const detail=$("#evoDetail");
+      if(detail&&d) detail.textContent=evoDetailText(d,!!(sel&&sel.timed));
+      document.querySelectorAll("[data-evo-point]").forEach(x=>{
+        const on=x===g;
+        x.classList.toggle("selected",on);
+        const dot=x.querySelector(".evo-dot"); if(dot) dot.setAttribute("r",on?"7":"5.5");
+      });
+    };
+    g.addEventListener("click",pick);
+    g.addEventListener("keydown",ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(); } });
+  });
 }
 
 
