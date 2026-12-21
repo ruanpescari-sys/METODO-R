@@ -772,6 +772,34 @@ const todayISO = () => { const d=new Date(); return d.getFullYear()+"-"+String(d
 const normExName = n => String(n||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
 const METHODS = ["Séries fixas","Pirâmide crescente","Pirâmide decrescente","Drop set","Rest-pause","Bi-set","Super série","Cluster"];
 const GROUPS = ["Quadríceps","Glúteo","Posterior","Costas","Peitoral","Ombros","Bíceps","Tríceps","Panturrilha","Abdômen","Aeróbico","Outro"];
+/* Grupamento canônico para somar sem duplicar: acento/caixa/espaço e
+   sinônimos óbvios caem no grupamento da biblioteca (ex.: registro
+   antigo "Glúteo Máximo" e "Glúteo" são o mesmo; "Quadríceps " com
+   espaço não vira outra barra). Grupo composto ("Quadríceps/Glúteo")
+   conta 1x, no grupamento principal (o primeiro), para a soma por
+   grupamento bater com o volume load total. */
+const GROUP_SYNONYMS={
+  "quadriceps":"Quadríceps","quadricep":"Quadríceps","coxa anterior":"Quadríceps",
+  "gluteo":"Glúteo","gluteos":"Glúteo","gluteo maximo":"Glúteo","gluteo medio":"Glúteo","gluteo minimo":"Glúteo",
+  "posterior":"Posterior","posterior de coxa":"Posterior","isquiotibiais":"Posterior","isquiossurais":"Posterior","isquios":"Posterior",
+  "costas":"Costas","dorsal":"Costas","dorsais":"Costas",
+  "peitoral":"Peitoral","peito":"Peitoral",
+  "ombros":"Ombros","ombro":"Ombros","deltoide":"Ombros","deltoides":"Ombros",
+  "biceps":"Bíceps","triceps":"Tríceps",
+  "panturrilha":"Panturrilha","panturrilhas":"Panturrilha","gemeos":"Panturrilha",
+  "abdomen":"Abdômen","abdominal":"Abdômen","core":"Abdômen",
+  "aerobico":"Aeróbico","cardio":"Aeróbico","cardiorrespiratorio":"Aeróbico",
+  "outro":"Outro","outros":"Outro"
+};
+function canonicalGroup(g){
+  let s=String(g||"").trim().replace(/\s+/g," ");
+  if(!s) return "Outro";
+  s=s.split(/\s*[\/+&]\s*/)[0].trim(); // composto: só o principal
+  const k=normExName(s);
+  if(GROUP_SYNONYMS[k]) return GROUP_SYNONYMS[k];
+  const known=GROUPS.find(x=>normExName(x)===k);
+  return known||s;
+}
 const WEEKDAYS = ["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 const WEEKDAYS_SHORT = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
 /* Programação da semana: cada dia é id de treino, null (descanso total)
@@ -6282,7 +6310,7 @@ function exerciseWeekHtml(st,name,opt,timed){
 function weeklyVolumeData(st){
   const wk=weekKey(todayISO());
   const groups=new Map(), exercises=new Map();
-  const groupOf=g=>String(g||"Outro").trim()||"Outro";
+  const groupOf=g=>canonicalGroup(g);
   const ensureGroup=g=>{
     g=groupOf(g);
     if(!groups.has(g)) groups.set(g,{group:g,prescribedSets:0,sets:0,reps:0,volumeLoad:0,minutes:0});
@@ -6305,7 +6333,7 @@ function weeklyVolumeData(st){
     (day.exercises||[]).forEach(e=>{
       const sets=Math.max(0,Math.round(+e.sets||0));
       ensureGroup(e.group).prescribedSets+=sets;
-      const o=ensureExercise(e.name,e.group,isTimed(e)||e.group==="Aeróbico");
+      const o=ensureExercise(e.name,e.group,isTimed(e)||canonicalGroup(e.group)==="Aeróbico");
       if(o) o.prescribedSets+=sets;
     });
   });
@@ -6314,7 +6342,7 @@ function weeklyVolumeData(st){
     const load=+l.load||0, reps=+l.reps||0, minutes=((+l.duration)||0)/60;
     const g=ensureGroup(l.group);
     g.sets++; g.reps+=reps; g.volumeLoad+=load*reps; g.minutes+=minutes;
-    const o=ensureExercise(l.exerciseName,l.group,(+l.duration)>0||l.group==="Aeróbico");
+    const o=ensureExercise(l.exerciseName,l.group,(+l.duration)>0||canonicalGroup(l.group)==="Aeróbico");
     if(o){ o.sets++; o.reps+=reps; o.volumeLoad+=load*reps; o.minutes+=minutes; }
   });
   const groupList=[...groups.values()].sort((a,b)=>
@@ -6368,7 +6396,9 @@ function weeklyVolumeHtml(st){
       <div class="kpi"><b>${d.totalSets}/${d.totalPrescribedSets} série(s)</b>volume semanal · ${d.totalReps} reps</div>
       ${d.totalMinutes?`<div class="kpi"><b>⏱️ ${fmt1(d.totalMinutes)} min</b>tempo aeróbico na semana</div>`:""}
     </div>
-    <h3>Séries por grupamento</h3>
+    <h3>Por grupamento</h3>
+    <p class="muted">Volume load só desta semana (seg a dom) — a soma dos grupamentos é o total acima.</p>
+    <canvas class="chart" id="chartGroup"></canvas>
     ${groupRows}
     <h3>Por exercício</h3>
     ${exerciseRows}
@@ -6522,8 +6552,13 @@ function drawCharts(){
   const byWeek={}; logs.forEach(l=>{const k=weekKey(l.date);byWeek[k]=(byWeek[k]||0)+l.load*l.reps;});
   const weeks=Object.keys(byWeek).sort().slice(-8);
   barChart($("#chartWeek"), weeks.map(k=>k.slice(5).split("-").reverse().join("/")), weeks.map(k=>byWeek[k]));
-  const byGroup={}; logs.forEach(l=>byGroup[l.group]=(byGroup[l.group]||0)+(+l.load||0)*(+l.reps||0));
-  const groups=Object.entries(byGroup).sort((a,b)=>b[1]-a[1]).slice(0,7);
+  /* Por grupamento = só a semana atual (seg–dom), igual ao total do
+     card; histórico fica no gráfico por semana. Grupamento canônico
+     e sem cortar em 7: a soma das barras fecha com o total. */
+  const wkAtual=weekKey(todayISO());
+  const byGroup={}; logs.filter(l=>validISODate(l.date)&&weekKey(l.date)===wkAtual)
+    .forEach(l=>{ const g=canonicalGroup(l.group); byGroup[g]=(byGroup[g]||0)+(+l.load||0)*(+l.reps||0); });
+  const groups=Object.entries(byGroup).sort((a,b)=>b[1]-a[1]);
   barChart($("#chartGroup"), groups.map(g=>g[0]), groups.map(g=>g[1]));
   const pts=bodySeries(st);
   const drawBody=(id,key)=>{
