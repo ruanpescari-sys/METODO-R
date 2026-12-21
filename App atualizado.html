@@ -546,6 +546,19 @@ window.METODO_R_CONFIG = {
 /* Convite: aviso imediato, antes do CDN do Supabase e do app.
    Se algo travar no caminho, a tela nunca fica muda. */
 (function(){
+  /* Erro de script na abertura aparece na tela com a causa, nunca mudo. */
+  window.addEventListener("error",function(ev){
+    try{
+      var login=document.getElementById("loginView");
+      var main=document.getElementById("mainView");
+      var m=document.getElementById("loginMsg");
+      if(login && main && m && !login.classList.contains("hidden") && main.classList.contains("hidden")){
+        m.textContent="Algo travou ao abrir o app ("+String((ev&&ev.message)||"erro de script")+"). Feche e abra o link completo de novo; se continuar, mande um print desta tela ao Ruan.";
+        m.className="msg err";
+        var d=document.getElementById("codeDetails"); if(d) d.open=true;
+      }
+    }catch(e){}
+  });
   try{
     var href=String(location.href||"");
     var code="";
@@ -575,7 +588,7 @@ window.METODO_R_CONFIG = {
         m2.className="msg err";
         var d=document.getElementById("codeDetails"); if(d) d.open=true;
       }
-    },12000);
+    },25000);
   }catch(e){}
 })();
 </script>
@@ -649,7 +662,14 @@ function divisionTemplates(){
   ];
 }
 
-let DB = load();
+/* DB nasce null ANTES de load(): num aparelho novo, load() cria os dados
+   iniciais (seed -> makeStudent -> uniqueStudentCode) e essas funções
+   leem DB. Com `let DB = load()` elas batiam na zona morta temporal do
+   let (ReferenceError) e o app inteiro morria antes de ligar os botões —
+   era por isso que o convite não entrava em aparelho sem dados salvos,
+   nem pelo botão manual, enquanto no aparelho do treinador funcionava. */
+let DB = null;
+DB = load();
 let session = null; // {role:'trainer'|'student', studentId}
 let currentStudentId = null;
 let currentTab = "treino";
@@ -2149,11 +2169,11 @@ function inviteCodeFromUrl(){
    mesmo aparelho — convite explícito entra como aluno sempre. */
 async function studentByCodeRemote(code){
   const ctrl=(typeof AbortController!=="undefined") ? new AbortController() : null;
-  const timer=ctrl ? setTimeout(()=>{ try{ctrl.abort();}catch(e){} },15000) : null;
+  const timer=ctrl ? setTimeout(()=>{ try{ctrl.abort();}catch(e){} },30000) : null;
   try{
     const r=await fetch(String(CFG.supabaseUrl).replace(/\/+$/,"")+"/rest/v1/rpc/student_by_code",{
       method:"POST",
-      headers:{"apikey":CFG.supabaseAnonKey,"Content-Type":"application/json"},
+      headers:{"apikey":CFG.supabaseAnonKey,"Authorization":"Bearer "+CFG.supabaseAnonKey,"Content-Type":"application/json"},
       body:JSON.stringify({p_code:code}),
       signal:ctrl?ctrl.signal:undefined
     });
@@ -2230,7 +2250,8 @@ async function entrarComoAlunoInner(rawCode, viaConvite, attempt){
       console.warn("entrarComoAluno",e);
       abrirCodigoManual();
       const input=$("#studentCode"); if(input) input.value=code;
-      showLoginMsg("Não consegui abrir seu treino pelo convite. Confira sua internet e toque em “Entrar no meu treino” — o código já está preenchido. Se continuar, peça um novo link ao Ruan.", "err");
+      const causa = e && e.name==="AbortError" ? "tempo esgotado falando com o servidor" : (e && e.message ? e.message : String(e||"erro desconhecido"));
+      showLoginMsg("Não consegui abrir seu treino pelo convite ("+causa+"). Confira sua internet e toque em “Entrar no meu treino” — o código já está preenchido. Se continuar, mande um print desta tela ao Ruan.", "err");
       return false;
     }
   }
