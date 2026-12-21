@@ -535,6 +535,25 @@ table{display:block;overflow-x:auto;max-width:100%}
 .postural-stage{touch-action:pan-y}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
+/* Exercício por tempo (aeróbico): tempo no lugar de séries/reps */
+.prescription-mode .btn{flex:1;min-height:44px;font-weight:850}
+.duration-tools{align-items:end;gap:8px;flex-wrap:wrap}
+.duration-tools label{margin:0;font-size:.8rem}
+.duration-tools input{width:76px;padding:10px;text-align:center;font-size:1.05rem}
+.timed-setrow{grid-template-columns:58px 1fr auto 42px;align-items:center}
+.timed-prescription{font-weight:900;color:var(--gold);font-size:1.05rem}
+.timed-exec-set{grid-template-columns:38px 1fr auto 42px;align-items:center}
+.timed-status{color:var(--muted);font-size:.85rem;font-weight:700}
+.timed-exec-set.done .timed-status{color:#9fe8b4}
+.aero-timer{border:2px solid var(--gold);border-radius:16px;padding:14px;margin:10px 0;text-align:center;background:#0d1d33}
+.aero-timer.done{border-color:var(--ok)}
+.aero-label{font-weight:850;color:var(--gold)}
+.aero-timer.done .aero-label{color:var(--ok)}
+.aero-clock{font-size:4.2rem;line-height:1.05;font-weight:950;letter-spacing:.02em;margin:6px 0 10px;font-variant-numeric:tabular-nums}
+.aero-timer.done .aero-clock{color:var(--ok)}
+.aero-progress{margin-bottom:12px}
+.aero-actions{display:flex;gap:10px}
+.aero-actions .btn{flex:1;min-height:52px;font-size:1.05rem;font-weight:850;border-radius:14px}
 </style>
 </head>
 <body>
@@ -678,7 +697,7 @@ const validISODate=s=>{ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(s||""))) return fa
 const todayISO = () => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }; // data LOCAL do aparelho
 const normExName = n => String(n||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
 const METHODS = ["Séries fixas","Pirâmide crescente","Pirâmide decrescente","Drop set","Rest-pause","Bi-set","Super série","Cluster"];
-const GROUPS = ["Quadríceps","Glúteo","Posterior","Costas","Peitoral","Ombros","Bíceps","Tríceps","Panturrilha","Abdômen","Outro"];
+const GROUPS = ["Quadríceps","Glúteo","Posterior","Costas","Peitoral","Ombros","Bíceps","Tríceps","Panturrilha","Abdômen","Aeróbico","Outro"];
 const WEEKDAYS = ["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 const WEEKDAYS_SHORT = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
 const EXERCISE_LIBRARY = {
@@ -692,11 +711,38 @@ const EXERCISE_LIBRARY = {
   "Tríceps":["Tríceps na polia","Tríceps corda","Tríceps testa","Tríceps francês","Mergulho no banco","Tríceps coice"],
   "Panturrilha":["Panturrilha em pé","Panturrilha sentado","Panturrilha no leg press","Panturrilha unilateral"],
   "Abdômen":["Prancha","Abdominal supra","Abdominal infra","Abdominal na polia","Elevação de pernas","Russian twist"],
+  "Aeróbico":["Esteira","Caminhada inclinada","Bicicleta ergométrica","Elíptico (transport)","Escada (simulador)","Remo ergômetro","Pular corda","Air bike"],
   "Outro":["Exercício livre"]
 };
 
-function ex(name, group, sets=3, reps="8-12", rest=90, method="Séries fixas", video=""){
-  return {id:uid(), name, group, sets, reps, rest, method, video, notes:""};
+function ex(name, group, sets=3, reps="8-12", rest=90, method="Séries fixas", video="", duration=0){
+  return {id:uid(), name, group, sets, reps, rest, method, video, duration:Math.round(clampNum(duration,0,14400,0)), notes:""};
+}
+/* Exercício por tempo (aeróbico/cardio, prancha etc.): duration em segundos;
+   0 = exercício normal de carga/reps. Séries viram blocos (ex.: 3 × ⏱️ 5 min). */
+const durationOf=e=>Math.round(clampNum(e&&e.duration,0,14400,0));
+const isTimed=e=>durationOf(e)>0;
+function fmtDuration(sec){
+  sec=Math.round(clampNum(sec,0,14400,0));
+  if(sec<60) return sec+"s";
+  const m=Math.floor(sec/60), s=sec%60;
+  if(m>=60) return Math.floor(m/60)+"h"+(m%60?String(m%60).padStart(2,"0"):"")+(s?" "+s+"s":"");
+  return m+" min"+(s?" "+s+"s":"");
+}
+function prescriptionText(e){
+  if(isTimed(e)) return ((+e.sets||1)>1?(+e.sets)+" × ":"")+"⏱️ "+fmtDuration(durationOf(e));
+  return e.sets+" séries · "+e.reps+" reps";
+}
+function parseDurationMinutes(raw, fallback){
+  const s=String(raw??"").trim().toLowerCase().replace(",",".");
+  if(!s) return fallback||0;
+  const clock=s.match(/^(\d+)\s*:\s*(\d{1,2})$/);
+  if(clock) return Math.min(14400,(+clock[1])*60+(+clock[2]));
+  const n=parseFloat(s);
+  if(!Number.isFinite(n)||n<0) return fallback||0;
+  if(/s$|seg/.test(s)) return Math.min(14400,Math.round(n));
+  if(/h$|hora/.test(s)) return Math.min(14400,Math.round(n*3600));
+  return Math.min(14400,Math.round(n*60)); // número puro = minutos
 }
 const BASE = {
   quad:[ex("Agachamento no Smith","Quadríceps",4,"8-12",120), ex("Leg press 45°","Quadríceps",3,"8-12",120), ex("Cadeira extensora","Quadríceps",3,"12-15",75)],
@@ -707,7 +753,7 @@ const BASE = {
   sh:[ex("Desenvolvimento com halteres","Ombros",3,"8-12",90), ex("Elevação lateral","Ombros",3,"12-15",60)],
   arms:[ex("Rosca direta com halteres","Bíceps",3,"10-12",60), ex("Tríceps na polia","Tríceps",3,"10-12",60)],
   calf:[ex("Panturrilha em pé","Panturrilha",4,"12-15",60)],
-  abs:[ex("Prancha","Abdômen",3,"30-45s",60)]
+  abs:[ex("Prancha","Abdômen",3,"tempo",60,"Séries fixas","",45)]
 };
 const cloneEx = arr => arr.map(e => ({...e, id:uid()}));
 function divisionTemplates(){
@@ -813,12 +859,16 @@ function normalizeDb(db){
   db=db&&typeof db==="object"?db:{};
   ["students","logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","videoLibrary"].forEach(k=>{ if(!Array.isArray(db[k])) db[k]=[]; });
   if(!Array.isArray(db.divisions)||!db.divisions.length) db.divisions=divisionTemplates();
+  db.divisions.forEach(dv=>(dv.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
+    e.sets=Math.round(clampNum(e.sets,1,20,3)); e.rest=Math.round(clampNum(e.rest,0,600,90));
+    e.duration=Math.round(clampNum(e.duration,0,14400,0)); e.video=safeHttpUrl(e.video); })));
   db.extraSets=db.extraSets&&typeof db.extraSets==="object"?db.extraSets:{};
   db.settings=Object.assign({whatsappGroupUrl:"",whatsappGroupDisabled:false,ownerId:"",studentCode:""},db.settings||{});
   db.students.forEach(x=>{
     x.days=Array.isArray(x.days)?x.days:[];
     x.days.forEach(d=>{ d.exercises=Array.isArray(d.exercises)?d.exercises:[];
       d.exercises.forEach(e=>{ e.sets=Math.round(clampNum(e.sets,1,20,3)); e.rest=Math.round(clampNum(e.rest,0,600,90));
+        e.duration=Math.round(clampNum(e.duration,0,14400,0));
         e.video=safeHttpUrl(e.video); e.name=String(e.name||"Exercício").slice(0,120); }); });
     x.week=Array.isArray(x.week)?x.week.slice(0,7):[];
     while(x.week.length<7) x.week.push(null);
@@ -1256,7 +1306,7 @@ async function syncStudentInner(st, opts){
       for(let ei=0; ei<day.exercises.length; ei++){
         const e = day.exercises[ei];
         const row = {day_id:day.remoteId, name:e.name, muscle_group:e.group||"Outro", method:e.method||"Séries fixas",
-          sets:e.sets||3, rep_range:String(e.reps||"8-12"), rest_seconds:(e.rest??90), video_url:e.video||"", notes:e.notes||"", position:ei};
+          sets:e.sets||3, rep_range:String(e.reps||"8-12"), rest_seconds:(e.rest??90), duration_seconds:durationOf(e), video_url:e.video||"", notes:e.notes||"", position:ei};
         if(isUuid(e.remoteId)){
           const {data:upd,error} = await sb.from("exercises").update(row).eq("id", e.remoteId).select("id");
           if(error) throw error;
@@ -1323,7 +1373,7 @@ function studentFingerprint(st){
     dueDate:st.dueDate||"",goal:st.goal||"",restrictions:st.restrictions||"",cycleStart:st.cycleStart||"",billing:st.billing||{},
     anamnesis:st.anamnesis||{},week:st.week||[],
     days:(st.days||[]).map(d=>({name:d.name,exercises:(d.exercises||[]).map(e=>({name:e.name,group:e.group||"",
-      method:e.method||"",sets:e.sets,reps:String(e.reps||""),rest:e.rest,video:e.video||"",notes:e.notes||""}))}))});
+      method:e.method||"",sets:e.sets,reps:String(e.reps||""),rest:e.rest,duration:durationOf(e),video:e.video||"",notes:e.notes||""}))}))});
 }
 function pendingAssessmentsOf(st){
   return (DB.assessments||[]).filter(x=>(x.studentId===st.id || (x.studentCode && x.studentCode===st.code))
@@ -1508,7 +1558,7 @@ async function loadRemoteStudentsInner(){
     const myDays = (days||[]).filter(d=>d.student_id===rs.id).map(rd=>({
       id:rd.id, remoteId:rd.id, name:rd.name,
       exercises:(exercises||[]).filter(e=>e.day_id===rd.id).map(re=>({id:re.id, remoteId:re.id, name:re.name, group:re.muscle_group,
-        sets:re.sets, reps:re.rep_range, rest:re.rest_seconds, method:re.method, video:re.video_url||"", notes:re.notes||""}))
+        sets:re.sets, reps:re.rep_range, rest:re.rest_seconds, duration:re.duration_seconds||0, method:re.method, video:re.video_url||"", notes:re.notes||""}))
     }));
     const fresh={id:localId, remoteId:rs.id, name:rs.name, code:rs.access_code, divisionName:rs.division_name||"",
       days:myDays, week:Array.isArray(rs.week_schedule)?rs.week_schedule:[null,null,null,null,null,null,null],
@@ -2514,7 +2564,7 @@ async function entrarComoAlunoInner(rawCode, viaConvite, attempt){
       enrichPendingCommentNames([st]);
       st.days = (data.days||[]).map(d=>({id:d.id, remoteId:d.id, name:d.name,
         exercises:(d.exercises||[]).map(e=>({id:e.id, remoteId:e.id, name:e.name, group:e.muscle_group,
-          sets:e.sets, reps:e.rep_range, rest:e.rest_seconds, method:e.method, video:e.video_url||"", notes:e.notes||""}))}));
+          sets:e.sets, reps:e.rep_range, rest:e.rest_seconds, duration:e.duration_seconds||0, method:e.method, video:e.video_url||"", notes:e.notes||""}))}));
       st.week = Array.isArray(data.week_schedule) ? data.week_schedule : [null,null,null,null,null,null,null];
       try{ localStorage.setItem("metodoRinviteCode", code); localStorage.removeItem("metodoRinviteExplicitAt"); }catch(e){}
       save();
@@ -2586,7 +2636,10 @@ function timerBeep(){ try{ const AC=window.AudioContext||window.webkitAudioConte
 }catch(e){} }
 async function timerWake(on){ try{ if(on&&navigator.wakeLock&&!timerWakeLock) timerWakeLock=await navigator.wakeLock.request("screen");
   if(!on&&timerWakeLock){ await timerWakeLock.release(); timerWakeLock=null; } }catch(e){ timerWakeLock=null; } }
-function fmtTimer(sec){ sec=Math.round(clampNum(sec,0,3600,0)); return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0"); }
+function fmtTimer(sec){ sec=Math.round(clampNum(sec,0,14400,0));
+  const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60;
+  return h?h+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")
+          :m+":"+String(s).padStart(2,"0"); }
 function drawTimer(){
   $("#timerText").textContent=fmtTimer(Math.max(0,timerLeft));
   const pct=timerTotal>0?Math.max(0,Math.min(100,timerLeft/timerTotal*100)):0;
@@ -2600,7 +2653,7 @@ function closeTimer(){
 function startTimer(sec,label){
   clearInterval(timerInt); clearTimeout(timerCloseTimeout);
   timerBeepPrime(); timerWake(true);
-  timerLeft=Math.round(clampNum(sec,0,600,0)); timerTotal=timerLeft; timerEndsAt=Date.now()+timerLeft*1000;
+  timerLeft=Math.round(clampNum(sec,0,14400,0)); timerTotal=timerLeft; timerEndsAt=Date.now()+timerLeft*1000;
   const bar=$("#timerBar");
   bar.classList.remove("hidden","done");
   bar.classList.remove("pop"); void bar.offsetWidth; bar.classList.add("pop");
@@ -3072,7 +3125,7 @@ async function refreshStudentData(){
     enrichPendingCommentNames([st]);
     st.days=(data.days||[]).map(d=>({id:d.id,remoteId:d.id,name:d.name,
       exercises:(d.exercises||[]).map(e=>({id:e.id,remoteId:e.id,name:e.name,group:e.muscle_group,
-        sets:e.sets,reps:e.rep_range,rest:e.rest_seconds,method:e.method,video:e.video_url||"",notes:e.notes||""}))}));
+        sets:e.sets,reps:e.rep_range,rest:e.rest_seconds,duration:e.duration_seconds||0,method:e.method,video:e.video_url||"",notes:e.notes||""}))}));
     st.week=Array.isArray(data.week_schedule)?data.week_schedule:[null,null,null,null,null,null,null];
     save();
     await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st),refreshPostural(st),refreshCheckinsHabits(st),refreshStudentLogs(st)]);
@@ -4391,17 +4444,18 @@ function alterarSerieExtraHoje(st,e,delta){
   return true;
 }
 function setsControlHtml(st,e){
+  const rotulo=isTimed(e)?"Blocos":"Séries";
   if(isTrainer()){
     const n=Math.max(1,+e.sets||1);
-    return `<div class="sets-control" aria-label="Séries de ${esc(e.name)}">
-      <span class="sets-control-label">Séries: <strong>${n}</strong></span>
+    return `<div class="sets-control" aria-label="${rotulo} de ${esc(e.name)}">
+      <span class="sets-control-label">${rotulo}: <strong>${n}</strong>${isTimed(e)?" × ⏱️ "+fmtDuration(durationOf(e)):""}</span>
       <button class="btn small sets-btn sets-add" data-sets-delta="1" aria-label="Adicionar uma série em ${esc(e.name)}" title="Adicionar uma série">+</button>
       <button class="btn small sets-btn sets-del" data-sets-delta="-1" ${n<=1?"disabled":""} aria-label="Excluir uma série de ${esc(e.name)}" title="Excluir uma série">🗑️</button>
     </div>`;
   }
   const extra=extraSetsToday(st,e), total=displayedSets(st,e);
-  return `<div class="sets-control" aria-label="Séries de hoje em ${esc(e.name)}">
-    <span class="sets-control-label">Séries de hoje: <strong>${total}</strong>${extra?" ("+extra+" extra)":""}</span>
+  return `<div class="sets-control" aria-label="${rotulo} de hoje em ${esc(e.name)}">
+    <span class="sets-control-label">${rotulo} de hoje: <strong>${total}</strong>${extra?" ("+extra+" extra)":""}</span>
     <button class="btn small sets-btn sets-add" data-extra-sets-delta="1" aria-label="Adicionar uma série extra hoje em ${esc(e.name)}" title="Adicionar uma série extra só para hoje">+</button>
     <button class="btn small sets-btn sets-del" data-extra-sets-delta="-1" ${extra<=0?"disabled":""} aria-label="Excluir a série extra de hoje em ${esc(e.name)}" title="Excluir a série extra de hoje">🗑️</button>
   </div>`;
@@ -4605,6 +4659,19 @@ function exerciseQuickTools(e,i,total,st,day){
   const pos=(typeof i==="number" && total)?` · ${i+1}º de ${total}`:"";
   return `<div class="ex-options-panel hidden" data-ex-options-panel aria-label="Opções de ${esc(e.name)}">
     <div class="ex-opt-section">
+      <span class="ex-opt-title">Prescrição: séries × repetições ou ⏱️ tempo</span>
+      <div class="ex-tools prescription-mode" role="group" aria-label="Tipo de prescrição de ${esc(e.name)}">
+        <button class="btn small ${isTimed(e)?"":"primary"}" data-prescription-mode="reps" aria-pressed="${!isTimed(e)}">🏋️ Séries × reps</button>
+        <button class="btn small ${isTimed(e)?"primary":""}" data-prescription-mode="tempo" aria-pressed="${isTimed(e)}">⏱️ Tempo (aeróbico)</button>
+      </div>
+      <div class="ex-tools duration-tools ${isTimed(e)?"":"hidden"}" data-duration-tools>
+        <label><input type="number" min="0" max="240" step="1" value="${Math.floor(durationOf(e)/60)||20}" data-duration-min aria-label="Duração de ${esc(e.name)} em minutos">min</label>
+        <label><input type="number" min="0" max="59" step="5" value="${durationOf(e)%60}" data-duration-sec aria-label="Duração de ${esc(e.name)} em segundos">s</label>
+        <button class="btn small primary" data-duration-save>⏱️ Salvar tempo</button>
+      </div>
+      <p class="muted swap-note">${isTimed(e)?"Hoje: <strong>"+prescriptionText(e)+"</strong> — o tempo aparece no lugar das séries/reps, com cronômetro na execução.":"Hoje: <strong>"+prescriptionText(e)+"</strong>. Toque em ⏱️ Tempo para aeróbico (ex.: esteira 20 min)."}</p>
+    </div>
+    <div class="ex-opt-section">
       <span class="ex-opt-title">↕️ Sequência do treino${pos}</span>
       <div class="ex-tools">
         <span class="drag-handle" data-drag-ex role="button" tabindex="0" aria-label="Arrastar ${esc(e.name)} para mudar a ordem" title="Arraste para mudar a ordem">⠿</span>
@@ -4633,7 +4700,7 @@ function exerciseQuickTools(e,i,total,st,day){
         <label>Exercício da biblioteca<select data-swap-lib></select></label>
         <label>Ou nome livre<input data-swap-name placeholder="Digite outro exercício" aria-label="Nome livre do novo exercício"></label>
         <label class="check-line"><input type="checkbox" data-swap-keep-video> Manter o vídeo atual</label>
-        <p class="muted swap-note">Mantém séries, reps, método e intervalo — tudo editável depois.</p>
+        <p class="muted swap-note">Mantém séries/blocos, reps ou tempo, método e intervalo — tudo editável depois. Aeróbico sem tempo ganha 20 min.</p>
         <div class="row">
           <button class="btn small primary" data-swap-apply>⇄ Substituir</button>
           <button class="btn small" data-edit-ex>✏️ Editar exercício</button>
@@ -4652,6 +4719,40 @@ function exerciseQuickTools(e,i,total,st,day){
     </div>`:""}
   </div>`;
 }
+function bindDurationControls(root,st,e){
+  if(!root || !isTrainer()) return;
+  const minInp=root.querySelector("[data-duration-min]"), secInp=root.querySelector("[data-duration-sec]");
+  const saveBtn=root.querySelector("[data-duration-save]");
+  root.querySelectorAll("[data-prescription-mode]").forEach(b=>b.onclick=()=>{
+    if(b.dataset.prescriptionMode==="tempo"){
+      const tools=root.querySelector("[data-duration-tools]");
+      if(tools) tools.classList.remove("hidden");
+      root.querySelectorAll("[data-prescription-mode]").forEach(x=>{
+        x.classList.toggle("primary",x===b); x.setAttribute("aria-pressed",String(x===b)); });
+      if(!isTimed(e) && minInp && !(parseInt(minInp.value)>0)) minInp.value=20;
+      if(minInp) minInp.focus();
+      if(isTimed(e)) toast("⏱️ "+e.name+" já está por tempo: "+fmtDuration(durationOf(e))+". Ajuste e salve se quiser mudar.");
+    } else {
+      if(isTimed(e)) aplicar(0);
+      else toast("🏋️ "+e.name+" já está em séries × repetições.");
+    }
+  });
+  const aplicar=async(seg)=>{
+    seg=Math.round(clampNum(seg,0,14400,0));
+    if(seg===durationOf(e)){ toast(seg?"⏱️ "+e.name+" já está em "+fmtDuration(seg)+".":"Esse exercício já está em carga/reps."); return; }
+    e.duration=seg;
+    if(seg>0 && (!e.reps || e.reps==="8-12")) e.reps="tempo";
+    if(seg===0 && e.reps==="tempo") e.reps="8-12";
+    save(); render();
+    const ok=await syncStudent(st,{silent:true});
+    toast(ok?(seg?"⏱️ "+e.name+": "+fmtDuration(seg)+" salvo ✓":"🏋️ "+e.name+" voltou para carga/reps ✓")
+            :"⚠️ Tempo salvo só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."));
+  };
+  if(saveBtn) saveBtn.onclick=()=>{
+    const seg=(Math.max(0,parseInt(minInp&&minInp.value)||0)*60)+(Math.max(0,Math.min(59,parseInt(secInp&&secInp.value)||0)));
+    aplicar(seg);
+  };
+}
 /* ---------- PDF do planejamento (funciona no iPhone) ----------
    window.print() sozinho não abre nada no Safari/PWA do iPhone, então o botão
    abre uma tela própria com o planejamento e gera um PDF de verdade no
@@ -4664,7 +4765,7 @@ function planejamentoHtml(st){
     ${WEEKDAYS.map((w,i)=>`<tr><td>${w}</td><td>${esc(weekDayName(st,i))}</td></tr>`).join("")}</table></section>
   ${st.days.map(d=>`<section class="print-day"><h2>${esc(d.name)}${st.week.includes(d.id)?" — "+WEEKDAYS.filter((w,wi)=>st.week[wi]===d.id).join(", "):""}</h2>
     <table><tr><th>Exercício</th><th>Grupamento</th><th>Séries</th><th>Reps</th><th>Descanso</th><th>Método</th><th>Vídeo</th></tr>
-    ${d.exercises.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.group)}</td><td>${e.sets}</td><td>${esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td>${e.video?esc(e.video):"sem link"}</td></tr>`).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
+    ${d.exercises.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td>${e.video?esc(e.video):"sem link"}</td></tr>`).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
 }
 function pdfTexto(s){
   return String(s??"").replace(/[—–]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'")
@@ -4693,7 +4794,7 @@ function gerarPdfPlanejamento(st){
     add(d.name+dias,13,true,16);
     if(!d.exercises.length) add("Sem exercícios neste dia.",11,false,2);
     d.exercises.forEach((e,i)=>{
-      add((i+1)+". "+e.name+" - "+e.sets+" séries x "+e.reps+" reps · descanso "+e.rest+"s",11,true,5);
+      add((i+1)+". "+e.name+" - "+(isTimed(e)?prescriptionText(e):e.sets+" séries x "+e.reps+" reps")+" · descanso "+e.rest+"s",11,true,5);
       add(e.group+" · "+e.method+(e.video?" · Vídeo: "+e.video:""),9.5,false,0);
     });
   });
@@ -4854,7 +4955,7 @@ function planExerciseRow(st,day,e,i){
   return `<div class="ex plan-ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
-    <p class="muted ex-meta">${esc(e.group)} · ${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s</p>
+    <p class="muted ex-meta">${esc(e.group)} · ${prescriptionText(e)} · descanso ${e.rest}s</p>
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
     ${videoLinkRow(e)}
@@ -4909,7 +5010,7 @@ function exerciseCard(st,day,e,i){
   return `<div class="ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
-    <p class="muted ex-meta">${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s${last?` · última: ${last.load} kg × ${last.reps}`:""}${vl?` · volume load hoje: <strong>${vl} kg</strong>`:""}</p>
+    <p class="muted ex-meta">${prescriptionText(e)} · descanso ${e.rest}s${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}${vl?` · volume load hoje: <strong>${vl} kg</strong>`:""}</p>
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
     ${videoLinkRow(e)}
@@ -4917,6 +5018,10 @@ function exerciseCard(st,day,e,i){
     ${Array.from({length:displayedSets(st,e)},(_,si)=>{
       const log=todayLogs.find(l=>l.setIndex===si)||{};
       const done=!!todayLogs.find(l=>l.setIndex===si);
+      if(isTimed(e)) return `<div class="setrow timed-setrow ${done?"done":""}"><span>Bloco ${si+1}</span>
+        <span class="timed-prescription">⏱️ ${fmtDuration(durationOf(e))}</span>
+        <button class="btn small" data-aero-open="${si}" aria-label="Abrir cronômetro de ${esc(e.name)}">▶ Cronômetro</button>
+        <button class="btn small primary set-check ${done?"done":""}" data-save-set="${si}" aria-pressed="${done}" aria-label="${done?"Bloco "+(si+1)+" concluído — tocar para desfazer":"Concluir bloco "+(si+1)}" title="${done?"Concluído ✓ — toque para desfazer":"Concluir este tempo"}">✓</button></div>`;
       return `<div class="setrow ${done?"done":""}"><span>Série ${si+1}</span>
         <label>Carga kg<input type="number" step="0.5" min="0" data-f="load" data-si="${si}" value="${log.load??(last?last.load:"")}"></label>
         <label>Reps<input type="number" min="0" data-f="reps" data-si="${si}" value="${log.reps??""}"></label>
@@ -4945,6 +5050,69 @@ function execVideoHtml(e){
   return `<div class="exec-video exec-video-empty"><span class="exec-video-icon">🏋️</span>
     <span class="exec-video-label">${esc(e.group)} · sem vídeo de execução</span></div>`;
 }
+/* Cronômetro do exercício por tempo: contagem regressiva grande na execução,
+   iniciar/pausar/zerar, apito+vibração ao terminar. Estado fora do render
+   para sobreviver ao refresh de fundo sem zerar. */
+let aeroTimer={key:"",total:0,left:0,endsAt:0,int:null,running:false,done:false};
+function aeroKey(st,e,si){ return st.id+"|"+e.id+"|"+si+"|"+todayISO(); }
+function ensureAeroTimer(st,e,si){
+  const key=aeroKey(st,e,si);
+  if(aeroTimer.key!==key){
+    clearInterval(aeroTimer.int);
+    aeroTimer={key,total:durationOf(e),left:durationOf(e),endsAt:0,int:null,running:false,done:false};
+  } else if(!aeroTimer.running && !aeroTimer.done && aeroTimer.left===aeroTimer.total){
+    aeroTimer.total=durationOf(e); aeroTimer.left=durationOf(e); // prescrição mudou antes de começar
+  }
+  return aeroTimer;
+}
+function drawAeroTimer(){
+  const clock=document.querySelector("[data-aero-clock]"); if(!clock) return;
+  clock.textContent=fmtTimer(aeroTimer.left);
+  const bar=document.querySelector("[data-aero-progress]");
+  if(bar) bar.style.width=(aeroTimer.total>0?Math.max(0,Math.min(100,aeroTimer.left/aeroTimer.total*100)):0)+"%";
+  const btn=document.querySelector("[data-aero-toggle]");
+  if(btn) btn.textContent=aeroTimer.done?"↻ Repetir":aeroTimer.running?"⏸️ Pausar":(aeroTimer.left<aeroTimer.total?"▶ Continuar":"▶ Iniciar");
+  const box=document.querySelector("[data-aero-timer]");
+  if(box) box.classList.toggle("done",aeroTimer.done);
+}
+function finishAeroTimer(e){
+  clearInterval(aeroTimer.int); aeroTimer.int=null; aeroTimer.running=false;
+  aeroTimer.left=0; aeroTimer.done=true; drawAeroTimer();
+  if(navigator.vibrate) navigator.vibrate([200,100,200,100,300]);
+  timerBeep(); timerWake(false);
+  if(document.hidden && "Notification" in window && Notification.permission==="granted"){
+    try{ new Notification("Método R — tempo concluído ⏱️",{body:(e?e.name+" ":"")+"terminou. Toque em Concluir.",tag:"metodo-r-aerobico"}); }catch(err){}
+  }
+  toast("⏱️ Tempo concluído! Toque em Concluir ✓");
+}
+function toggleAeroTimer(st,e,si){
+  ensureAeroTimer(st,e,si);
+  if(aeroTimer.done){ aeroTimer.left=aeroTimer.total; aeroTimer.done=false; }
+  if(aeroTimer.running){
+    aeroTimer.left=Math.max(0,Math.ceil((aeroTimer.endsAt-Date.now())/1000));
+    clearInterval(aeroTimer.int); aeroTimer.int=null; aeroTimer.running=false;
+    timerWake(false); drawAeroTimer(); return;
+  }
+  timerBeepPrime(); timerWake(true);
+  aeroTimer.running=true;
+  aeroTimer.endsAt=Date.now()+aeroTimer.left*1000;
+  clearInterval(aeroTimer.int);
+  aeroTimer.int=setInterval(()=>{
+    aeroTimer.left=Math.max(0,Math.ceil((aeroTimer.endsAt-Date.now())/1000));
+    if(aeroTimer.left<=0){ finishAeroTimer(e); return; }
+    drawAeroTimer();
+  },250);
+  drawAeroTimer();
+}
+function resetAeroTimer(st,e,si){
+  ensureAeroTimer(st,e,si);
+  clearInterval(aeroTimer.int); aeroTimer.int=null; aeroTimer.running=false; aeroTimer.done=false;
+  aeroTimer.total=durationOf(e); aeroTimer.left=aeroTimer.total;
+  timerWake(false); drawAeroTimer();
+}
+function stopAeroTimer(){
+  clearInterval(aeroTimer.int); aeroTimer.int=null; aeroTimer.running=false; timerWake(false);
+}
 function viewExecucao(st,day){
   const total=day.exercises.length;
   execState.idx=Math.max(0,Math.min(execState.idx,total-1));
@@ -4961,6 +5129,16 @@ function viewExecucao(st,day){
   const rows=Array.from({length:nSets},(_,si)=>{
     const log=logBySi[si]||{};
     const done=!!logBySi[si];
+    if(isTimed(e)) return `<div class="exec-set timed-exec-set ${done?"done":""} ${si===activeSi?"active":""}" data-exec-set="${si}">
+      <span class="exec-set-num">${done?"✓":si+1}</span>
+      <span class="timed-prescription">⏱️ ${fmtDuration(durationOf(e))}</span>
+      <span class="timed-status">${done?"Concluído ✓":si===activeSi?"Bloco atual":"Aguardando"}</span>
+      <button class="btn small exec-set-menu-btn" data-exec-menu="${si}" aria-label="Opções do bloco ${si+1}" aria-expanded="false">⋮</button>
+      <div class="exec-set-menu hidden" data-exec-menu-panel="${si}">
+        <button class="btn small" data-exec-rest="${si}">⏱ Descanso ${(e.rest??90)}s</button>
+        ${done?`<button class="btn small danger" data-exec-clear="${si}">Limpar bloco</button>`:""}
+      </div>
+    </div>`;
     return `<div class="exec-set ${done?"done":""} ${si===activeSi?"active":""}" data-exec-set="${si}">
       <span class="exec-set-num">${done?"✓":si+1}</span>
       <label>Reps<input type="number" min="0" inputmode="numeric" data-exec-f="reps" data-si="${si}"
@@ -4983,12 +5161,22 @@ function viewExecucao(st,day){
     <div class="exec-progress">${day.exercises.map((x,i)=>`<button class="exec-seg ${i===idx?"now":i<idx?"past":""}" data-exec-goto="${i}" aria-label="Ir para ${esc(x.name)}"></button>`).join("")}</div>
     ${execVideoHtml(e)}
     <div class="exec-name-row"><h2>${esc(e.name)}</h2>${methodBadge(e)}<button class="btn small evo-open-btn" data-evo-ex="${esc(e.name)}" aria-label="Evolução de ${esc(e.name)}" title="Ver gráficos de evolução deste exercício">📈 Evolução</button></div>
-    <p class="muted exec-meta">${e.sets} séries · ${esc(e.reps)} reps · ${esc(e.group)}${last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
+    <p class="muted exec-meta">${prescriptionText(e)} · ${esc(e.group)}${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
     <div class="exec-tabs" role="tablist">
       <button class="exec-tab ${tab==="series"?"active":""}" data-exec-tab="series" role="tab" aria-selected="${tab==="series"}">Séries</button>
       <button class="exec-tab ${tab==="comentarios"?"active":""}" data-exec-tab="comentarios" role="tab" aria-selected="${tab==="comentarios"}">Comentários${comments.length?" ("+comments.length+")":""}</button>
     </div>
     ${tab==="series"?`
+    ${isTimed(e)?(()=>{ const a=ensureAeroTimer(st,e,allDone?nSets-1:activeSi);
+      return `<div class="aero-timer ${a.done?"done":""}" data-aero-timer>
+      <div class="aero-label">⏱️ ${esc(e.name)}${nSets>1?" · bloco "+((allDone?nSets:activeSi+1))+" de "+nSets:""}</div>
+      <div class="aero-clock" data-aero-clock>${fmtTimer(a.left)}</div>
+      <div class="timer-progress aero-progress"><span data-aero-progress style="width:${a.total>0?Math.max(0,Math.min(100,a.left/a.total*100)):0}%"></span></div>
+      <div class="aero-actions">
+        <button class="btn primary" data-aero-toggle>${a.done?"↻ Repetir":a.running?"⏸️ Pausar":(a.left<a.total?"▶ Continuar":"▶ Iniciar")}</button>
+        <button class="btn" data-aero-reset>↺ Zerar</button>
+      </div>
+    </div>`; })():""}
     <div class="exec-sets">${rows}</div>
     ${setsControlHtml(st,e)}
     <button class="btn ghost exec-rest-chip" id="execRest">⏱ Descanso entre séries: ${(e.rest??90)}s</button>
@@ -4997,7 +5185,7 @@ function viewExecucao(st,day){
         ? (idx<total-1
           ? `<button class="btn primary big exec-register" id="execNext">Próximo exercício →</button>`
           : `<span class="exec-finish-wrap"><input id="execSessionComment" placeholder="Comentário do treino (opcional)" aria-label="Comentário do treino"><button class="btn primary big exec-register" id="execFinish">✅ Finalizar treino</button></span>`)
-        : `<button class="btn primary big exec-register" id="execRegister">Registrar Série</button>`}
+        : `<button class="btn primary big exec-register" id="execRegister">${isTimed(e)?"Concluir tempo ✓":"Registrar Série"}</button>`}
       <button class="btn exec-opts-btn" id="execOptsBtn" aria-expanded="false"
         aria-label="Opções do exercício: trocar, sequência, descanso e técnica avançada"
         title="Trocar exercício, sequência, descanso e técnica avançada">⋮</button>
@@ -5013,6 +5201,8 @@ function viewExecucao(st,day){
       </div>`+exerciseQuickTools(e,idx,total,st,day).replace("ex-options-panel hidden","ex-options-panel"):`<div class="ex-options-panel exec-student-opts">
         <div class="ex-opt-section"><span class="ex-opt-title">🏋️ Técnica avançada (método)</span>
           <p class="exec-opt-info">${esc(e.method||"Séries fixas")}</p></div>
+        ${isTimed(e)?`<div class="ex-opt-section"><span class="ex-opt-title">⏱️ Tempo do exercício</span>
+          <p class="exec-opt-info">${prescriptionText(e)}</p></div>`:""}
         <div class="ex-opt-section"><span class="ex-opt-title">⏱ Descanso entre séries</span>
           <p class="exec-opt-info">${(e.rest??90)}s</p></div>
         <div class="ex-opt-section"><span class="ex-opt-title">⇄ Trocar exercício</span>
@@ -5035,13 +5225,16 @@ async function editarExercicioPrompt(st,e){
   const name=prompt("Nome:",e.name); if(name===null) return;
   if(!name.trim()) return toast("O nome do exercício não pode ficar vazio.");
   const group=prompt("Grupamento ("+GROUPS.join(", ")+"):",e.group); if(group===null) return;
-  const setsRaw=prompt("Séries:",e.sets); if(setsRaw===null) return;
-  const reps=prompt("Faixa de repetições (ex.: 8-12):",e.reps); if(reps===null) return;
+  const durationRaw=prompt("⏱️ Tempo do exercício em minutos (aeróbico; 0 = séries × repetições):",isTimed(e)?String(durationOf(e)/60):"0"); if(durationRaw===null) return;
+  const duration=parseDurationMinutes(durationRaw,durationOf(e));
+  const setsRaw=prompt(duration>0?"Blocos de tempo:":"Séries:",e.sets); if(setsRaw===null) return;
+  const reps=duration>0?"tempo":prompt("Faixa de repetições (ex.: 8-12):",e.reps==="tempo"?"8-12":e.reps); if(reps===null) return;
   const restRaw=prompt("Descanso (segundos):",e.rest); if(restRaw===null) return;
   const method=prompt("Técnica avançada (método) ("+METHODS.join(", ")+"):",e.method); if(method===null) return;
   const video=prompt("Link do vídeo de execução (YouTube/Instagram/MP4):",e.video||libraryVideoFor(name.trim())); if(video===null) return;
   e.name=name.trim();
   e.group=GROUPS.includes(group.trim())?group.trim():(group.trim()||e.group);
+  e.duration=duration;
   e.sets=Math.max(1,Math.min(20,parseInt(setsRaw)||e.sets));
   e.reps=reps.trim()||e.reps;
   e.rest=Math.max(0,Math.min(600,parseInt(restRaw)||0));
@@ -5065,6 +5258,17 @@ function bindExecucao(st,day){
   const nextEx=$("#execNextEx"); if(nextEx) nextEx.onclick=()=>{execState.idx++;execState.tab="series";render();window.scrollTo(0,0);};
   const next=$("#execNext"); if(next) next.onclick=()=>{execState.idx++;execState.tab="series";render();window.scrollTo(0,0);};
   const rest=$("#execRest"); if(rest) rest.onclick=()=>startTimer((e.rest??90));
+  if(isTimed(e)){
+    const todayLogsA=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
+    const doneSet=new Set(todayLogsA.map(l=>l.setIndex));
+    const activeSiA=Array.from({length:displayedSets(st,e)},(_,i)=>i).find(i=>!doneSet.has(i));
+    const siA=activeSiA===undefined?displayedSets(st,e)-1:activeSiA;
+    ensureAeroTimer(st,e,siA); drawAeroTimer();
+    const tog=document.querySelector("[data-aero-toggle]");
+    if(tog) tog.onclick=()=>toggleAeroTimer(st,e,siA);
+    const rst=document.querySelector("[data-aero-reset]");
+    if(rst) rst.onclick=()=>resetAeroTimer(st,e,siA);
+  }
   bindSetsControls(document.querySelector(".exec-card"),st,e);
   const vid=document.querySelector("[data-exec-video]");
   if(vid) vid.onclick=()=>{ vid.outerHTML=`<iframe class="video exec-video-el" src="https://www.youtube.com/embed/${vid.dataset.execVideo}?autoplay=1" allowfullscreen allow="autoplay"></iframe>`; };
@@ -5083,6 +5287,20 @@ function bindExecucao(st,day){
   });
   const reg=$("#execRegister");
   if(reg) reg.onclick=()=>{
+    if(isTimed(e)){
+      const todayLogsT=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
+      const doneSetT=new Set(todayLogsT.map(l=>l.setIndex));
+      const siT=Array.from({length:displayedSets(st,e)},(_,i)=>i).find(i=>!doneSetT.has(i));
+      if(siT===undefined) return toast("Todos os blocos de tempo já foram concluídos ✓");
+      stopAeroTimer();
+      DB.logs=DB.logs.filter(l=>!(l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()&&l.setIndex===siT));
+      DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:siT,load:0,reps:1,rir:null,syncState:"pendente"});
+      save(); syncSetLog(st,e,siT,0,1,null);
+      toast("⏱️ Bloco "+(siT+1)+" concluído ✓ ("+fmtDuration(durationOf(e))+")");
+      render();
+      if(siT<displayedSets(st,e)-1 && (e.rest??0)>0) startTimer(e.rest,"✓ Bloco "+(siT+1)+" concluído · Descanso");
+      return;
+    }
     const get=(f,si)=>{const el=document.querySelector(`[data-exec-f="${f}"][data-si="${si}"]`);return el?el.value:"";};
     const todayLogs=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
     const logBySi={}; todayLogs.forEach(l=>logBySi[l.setIndex]=l);
@@ -5182,6 +5400,7 @@ function bindExecucao(st,day){
         const antigo=e.name;
         e.id=uid(); delete e.remoteId; // nao herda series/comentarios de hoje do antigo
         e.name=novoNome; e.group=groupSel.value;
+        if(e.group==="Aeróbico" && !isTimed(e)){ e.duration=1200; e.reps="tempo"; }
         const videoBiblioteca=libraryVideoFor(novoNome);
         let notaVideo="";
         if(keepVideo.checked && e.video){ notaVideo=" Vídeo atual mantido."; }
@@ -5191,6 +5410,7 @@ function bindExecucao(st,day){
         syncSoon(st,"⇄ "+antigo+" → "+novoNome+" ✓"+notaVideo);
       };
     }
+    bindDurationControls(optsPanel,st,e);
     const editBtn=optsPanel.querySelector("[data-edit-ex]");
     if(editBtn) editBtn.onclick=()=>{
       editarExercicioPrompt(st,e);
@@ -5264,13 +5484,17 @@ function bindTreino(){
   const acrescentarExercicioEm=async(targetDay)=>{
     const name=prompt("Nome do exercício:"); if(!name||!name.trim()) return;
     const group=prompt("Grupamento ("+GROUPS.join(", ")+")","Quadríceps"); if(group===null) return;
-    const setsRaw=prompt("Séries:","3"); if(setsRaw===null) return;
-    const reps=prompt("Faixa de repetições (ex.: 8-12):","8-12"); if(reps===null) return;
+    const grupoNome=group.trim();
+    const durationRaw=prompt("⏱️ Tempo do exercício em minutos (aeróbico; 0 = séries × repetições):",grupoNome==="Aeróbico"?"20":"0"); if(durationRaw===null) return;
+    const duration=parseDurationMinutes(durationRaw,grupoNome==="Aeróbico"?1200:0);
+    const setsRaw=prompt(duration>0?"Blocos de tempo:":"Séries:",duration>0?"1":"3"); if(setsRaw===null) return;
+    const reps=duration>0?"tempo":prompt("Faixa de repetições (ex.: 8-12):","8-12"); if(reps===null) return;
     const restRaw=prompt("Descanso (segundos):","90"); if(restRaw===null) return;
     const method=prompt("Método ("+METHODS.join(", ")+")","Séries fixas"); if(method===null) return;
     const video=prompt("Link do vídeo de execução (YouTube/Instagram/MP4) — pode deixar vazio:",libraryVideoFor(name.trim())); if(video===null) return;
     const novo=ex(name.trim(),GROUPS.includes(group.trim())?group.trim():(group.trim()||"Outro"));
-    novo.sets=Math.max(1,Math.min(20,parseInt(setsRaw)||3));
+    novo.duration=duration;
+    novo.sets=Math.max(1,Math.min(20,parseInt(setsRaw)||(duration>0?1:3)));
     novo.reps=reps.trim()||"8-12";
     novo.rest=Math.max(0,Math.min(600,parseInt(restRaw)||0));
     novo.method=METHODS.includes(method.trim())?method.trim():(method.trim()||"Séries fixas");
@@ -5319,8 +5543,28 @@ function bindTreino(){
     const cardDay=st.days.find(d=>d.id===card.dataset.dayId)||day; if(!cardDay) return;
     const e=cardDay.exercises.find(x=>x.id===card.dataset.ex); if(!e) return;
     bindSetsControls(card,st,e);
+    bindDurationControls(card,st,e);
+    card.querySelectorAll("[data-aero-open]").forEach(btn=>btn.onclick=()=>{
+      selectedDayIdx=st.days.findIndex(d=>d.id===cardDay.id);
+      execState={studentId:st.id,dayId:cardDay.id,idx:cardDay.exercises.findIndex(x=>x.id===e.id),tab:"series"};
+      render(); window.scrollTo(0,0);
+    });
     card.querySelectorAll("[data-save-set]").forEach(btn=>btn.onclick=()=>{
       const si=+btn.dataset.saveSet;
+      if(isTimed(e)){
+        const existingT=DB.logs.find(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()&&l.setIndex===si);
+        if(existingT){
+          DB.logs=DB.logs.filter(l=>l!==existingT);
+          save(); syncDeleteSetLog(st,e,si);
+          toast("Bloco "+(si+1)+" desfeito"); render(); return;
+        }
+        DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:si,load:0,reps:1,rir:null,syncState:"pendente"});
+        save(); syncSetLog(st,e,si,0,1,null);
+        toast("⏱️ Bloco "+(si+1)+" concluído ✓ ("+fmtDuration(durationOf(e))+")");
+        render();
+        if(si<displayedSets(st,e)-1 && (e.rest??0)>0) startTimer(e.rest,"✓ Bloco "+(si+1)+" concluído · Descanso");
+        return;
+      }
       const get=f=>card.querySelector(`[data-f="${f}"][data-si="${si}"]`).value;
       const load=parseFloat(get("load")), reps=parseInt(get("reps")), rir=null;
       if(!(load>=0&&load<=2000)) return toast("Carga inválida: informe 0 ou mais (kg).");
@@ -5452,6 +5696,7 @@ function bindTreino(){
         const antigo=e.name;
         e.id=uid(); delete e.remoteId; // nao herda series/comentarios de hoje do antigo
         e.name=novoNome; e.group=groupSel.value;
+        if(e.group==="Aeróbico" && !isTimed(e)){ e.duration=1200; e.reps="tempo"; }
         const videoBiblioteca=libraryVideoFor(novoNome);
         let notaVideo="";
         if(keepVideo.checked && e.video){ notaVideo=" Vídeo atual mantido."; }
@@ -6405,8 +6650,6 @@ async function restaurarSessaoOuConvite(){
 }
 bootStarted=true;
 restaurarSessaoOuConvite();
-
-
 </script>
 <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
