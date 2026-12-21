@@ -657,7 +657,7 @@ table{display:block;overflow-x:auto;max-width:100%}
   <div class="brand"><span class="logo">R</span><div><strong>Treino Método R</strong><small id="roleLabel">Acesso</small></div></div>
   <div class="top-actions">
     <button id="notifBtn" class="btn ghost small hidden" aria-label="Avisos">🔔</button>
-    <button id="installBtn" class="btn ghost small">📲 Tela inicial</button>
+    <button id="installBtn" class="btn ghost small hidden">📲 Tela inicial</button>
     <button id="logoutBtn" class="btn ghost small hidden">Sair</button>
   </div>
 </header>
@@ -718,7 +718,6 @@ window.METODO_R_CONFIG = {
   whatsappGroupUrl: "https://chat.whatsapp.com/FmzvDctqtqR26RibWSjPdd?s=cl&p=i&iam=2",
   vapidPublicKey: "" // push com app fechado: cole a chave pública VAPID (ver README)
 };
-
 </script>
 <script>
 /* Convite: aviso imediato, antes do CDN do Supabase e do app.
@@ -1680,7 +1679,7 @@ async function loadRemoteStudentsInner(){
     fetchAllPaged(()=>sb.from("assessments").select("*").in("student_id", ids).order("assessed_at")),
     fetchAllPaged(()=>sb.from("progress_photos").select("*").in("student_id", ids).order("photo_date")),
   ]);
-  if(_res.some(r=>r && r.error)){ console.warn("loadRemoteStudents parcial", _res.map(r=>r&&r.error)); toast("⚠️ Não carregou tudo do banco agora; mantive os dados deste aparelho. Toque em Atualizar ou aguarde."); return; }
+  if(_res.some(r=>r && r.error)){ console.warn("loadRemoteStudents parcial", _res.map(r=>r&&r.error)); toast("⚠️ Não carregou tudo do banco agora; mantive os dados deste aparelho. Aguarde um instante."); return; }
   const [{data:days},{data:logs},{data:sessions},{data:checkins},{data:habits},{data:comments},{data:chatMsgs},{data:assessments},{data:photos}] = _res;
   const dayIds = (days||[]).map(d=>d.id);
   const {data:exercises,error:exErr} = dayIds.length ? await fetchAllPaged(()=>sb.from("exercises").select("*").in("day_id", dayIds).order("position")) : {data:[],error:null};
@@ -2858,7 +2857,11 @@ function enter(sess){
 
 /* ---------- PWA install ---------- */
 let deferredInstall=null;
-window.addEventListener("beforeinstallprompt", e=>{ e.preventDefault(); deferredInstall=e; });
+const appInstalado=()=> (window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||navigator.standalone;
+function atualizarBotaoInstalar(){ const b=$("#installBtn"); if(b) b.classList.toggle("hidden",!!appInstalado()); }
+atualizarBotaoInstalar();
+window.addEventListener("appinstalled",()=>{ deferredInstall=null; atualizarBotaoInstalar(); });
+window.addEventListener("beforeinstallprompt", e=>{ e.preventDefault(); deferredInstall=e; atualizarBotaoInstalar(); });
 $("#installBtn").onclick = async () => {
   if(deferredInstall){ deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall=null; return; }
   alert("Para colocar na tela inicial:\n\niPhone (Safari): Compartilhar → Adicionar à Tela de Início → Adicionar.\nAndroid (Chrome): menu ⋮ → Adicionar à tela inicial / Instalar app.\n\nSe abriu dentro do Instagram/Facebook, abra o link no Safari ou Chrome primeiro.");
@@ -4170,20 +4173,13 @@ function bindStudentPicker(){
   const sel=$("#studentSel"); if(sel) sel.onchange=()=>{currentStudentId=sel.value;selectedDayIdx=null;evalDraft=null;execState=null;execCommentPrefill="";render();};
 }
 
-/* Ícones por aluno: Treino · Avaliação · Evolução */
+/* Sem atalhos que repetem as abas: nas telas do aluno fica só o 💾 Salvar
+   do treinador (a navegação é pelas abas). */
 function studentShortcuts(s){
-  return `<div class="student-shortcuts" role="navigation" aria-label="Atalhos de ${esc(s.name)}">
-    <button class="btn shortcut" data-goto="treino" data-student="${esc(s.id)}" aria-label="Treino de ${esc(s.name)}"><span aria-hidden="true">🏋️</span>Treino</button>
-    <button class="btn shortcut" data-goto="avaliacao" data-student="${esc(s.id)}" aria-label="Avaliação de ${esc(s.name)}"><span aria-hidden="true">📋</span>Avaliação</button>
-    <button class="btn shortcut" data-goto="progresso" data-student="${esc(s.id)}" aria-label="Gráficos de evolução de ${esc(s.name)}"><span aria-hidden="true">📈</span>Evolução</button>
-    ${saveDbButton(s)}
-  </div>`;
+  return `<div class="student-shortcuts">${saveDbButton(s)}</div>`;
 }
 function profileShortcuts(st, active){
-  const item=(tab,icon,label)=>`<button class="btn shortcut ${active===tab?"active":""}" data-goto="${tab}" data-student="${esc(st.id)}" aria-label="${label} de ${esc(st.name)}" aria-current="${active===tab}"><span aria-hidden="true">${icon}</span>${label}</button>`;
-  return `<div class="student-shortcuts profile-shortcuts" role="navigation" aria-label="Perfil de ${esc(st.name)}">
-    ${item("treino","🏋️","Treino")}${isTrainer()?item("avaliacao","📋","Avaliação"):""}${item("progresso","📈","Evolução")}${isTrainer()?saveDbButton(st):""}
-  </div>`;
+  return isTrainer()?`<div class="student-shortcuts profile-shortcuts">${saveDbButton(st)}</div>`:"";
 }
 function bindShortcuts(){
   bindSaveDbButtons();
@@ -4225,8 +4221,6 @@ function viewAlunos(){
   ${alunosAtencaoHtml()}
   <details class="card section"><summary>＋ Novo aluno</summary>
     <label>Nome <input id="newName"></label>
-    <label>Divisão inicial <select id="newDivision">${DB.divisions.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join("")}<option value="">🌱 Começar do zero (sem treino)</option></select></label>
-    <div class="row"><button id="addStudent" class="btn primary">Adicionar</button></div>
     ${DB.students.length?`<label>Copiar treino de<select id="copySource">${DB.students.map(x=>`<option value="${x.id}" ${x.id===currentStudentId?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>`:""}
     <div class="row new-student-actions">
       <button id="startStudentZero" class="btn primary big-action">🌱 Começar do zero</button>
@@ -4252,13 +4246,6 @@ function bindAlunos(){
     document.querySelectorAll(".card .list-item[data-open], .card .list-item button[data-open]").forEach(()=>{});
     const att=[...document.querySelectorAll("h2")].find(h=>h.textContent.includes("Precisam de atenção"));
     if(att&&att.parentElement) att.parentElement.querySelectorAll(".list-item").forEach(i=>i.style.display=normExName(i.textContent).includes(q)?"":"none");};
-  $("#addStudent").onclick=()=>{
-    if(window.__addingStudent) return; window.__addingStudent=true;
-    setTimeout(()=>window.__addingStudent=false,1500);
-    const name=$("#newName").value.trim().slice(0,80); if(!name){ window.__addingStudent=false; return toast("Digite o nome do aluno"); }
-    const div=DB.divisions.find(d=>d.id===$("#newDivision").value);
-    const st=ensurePlanDates(makeStudent(name, div||null)); applyLibraryVideos(st.days); DB.students.push(st); currentStudentId=st.id; selectedDayIdx=null; currentTab="treino"; save(); render(); syncStudent(st);
-  };
   const startZeroBtn=$("#startStudentZero");
   if(startZeroBtn) startZeroBtn.onclick=()=>{
     if(window.__addingStudent) return; window.__addingStudent=true;
@@ -4413,7 +4400,6 @@ function viewBiblioteca(){
     <div class="row">
       <button class="btn primary" id="libSave">${editando?"💾 Salvar alterações":"➕ Adicionar à biblioteca"}</button>
       ${editando?`<button class="btn" id="libCancel">Cancelar</button>`:""}
-      <button class="btn" id="libImport">↻ Importar links dos alunos</button>
     </div>
     <div class="lib-upload">
       <p class="muted">Vídeo curto, só a execução (até ${LIB_VIDEO_MAX_MB} MB).</p>
@@ -4468,15 +4454,6 @@ function bindBiblioteca(){
   if(gf) gf.onchange=()=>{ bibliotecaGrupo=gf.value; refreshList(); };
   const cancel=$("#libCancel");
   if(cancel) cancel.onclick=()=>{ bibliotecaEditId=null; render(); };
-  const imp=$("#libImport");
-  if(imp) imp.onclick=async ()=>{
-    const added=importLibraryFromStudents(); save();
-    let failed=0;
-    for(const entry of videoLibrary().filter(x=>x.syncState!=="ok")) if(!await syncLibraryEntry(entry)) failed++;
-    render();
-    toast(failed?("⚠️ Importado neste aparelho, mas "+failed+" link(s) não sincronizaram.")
-      :added?("↻ "+added+" link(s) importado(s) dos alunos ✓"):"Nenhum link novo nos alunos — a biblioteca já está em dia ✓");
-  };
   const uploadBtn=$("#libUploadBtn"), fileInput=$("#libFile");
   if(uploadBtn && fileInput){
     uploadBtn.onclick=()=>{
@@ -5164,7 +5141,7 @@ function viewTreino(){
       Renove para liberar seu treino na hora.</p>
       ${payLinkFor(st)?`<a class="btn primary big pay-btn" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Pagar agora (Pix/cartão)</a>`:""}
       <p class="muted">Já pagou? Me chama no chat com o comprovante que eu libero.</p>
-      <button class="btn" data-goto="chat" data-student="${esc(st.id)}">💬 Falar com o Ruan</button>${whatsappGroupButtonHtml()}</div>`;
+      <button class="btn" data-goto="chat" data-student="${esc(st.id)}">💬 Falar com o Ruan</button></div>`;
   }
   if(selectedDayIdx===null || selectedDayIdx<0 || selectedDayIdx>=st.days.length){
     const tid=todayDayId(st); const ti=st.days.findIndex(d=>d.id===tid);
@@ -5174,7 +5151,7 @@ function viewTreino(){
   const day=st.days[selectedDayIdx];
   const dow=(new Date().getDay()+6)%7;
   if(execState && day && execState.dayId===day.id && day.exercises.length) return viewExecucao(st,day);
-  return studentPicker()+whatsappGroupButtonHtml()+`
+  return studentPicker()+`
   <div class="card plan-head">
     <h2>${esc(st.name)}</h2>
     ${divisionBadge(st)}
@@ -5203,7 +5180,6 @@ function viewTreino(){
     </details>
     ${!isTrainer()?`<div class="row" style="margin-top:10px">
       <button class="btn" data-print-pdf>🖨️ PDF do planejamento</button>
-      ${payLinkFor(st)?`<a class="btn" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Planos e pagamentos</a>`:""}
     </div>`:""}
   </div>
   ${isTrainer()&&planViewMode==="completo"&&st.days.length?viewPlanejamentoCompleto(st)
@@ -5456,7 +5432,6 @@ function viewExecucao(st,day){
     </div>`; })():""}
     <div class="exec-sets">${rows}</div>
     ${setsControlHtml(st,e)}
-    <button class="btn ghost exec-rest-chip" id="execRest">⏱ Descanso entre séries: ${(e.rest??90)}s</button>
     <div class="exec-register-row">
       ${allDone
         ? (idx<total-1
@@ -5486,10 +5461,6 @@ function viewExecucao(st,day){
       <div class="row"><input placeholder="Escreva um comentário" data-exec-comment maxlength="2000" value="${esc(execCommentPrefill)}">
       <button class="btn small" data-exec-send-comment>Enviar</button></div>
     </div>`}
-    <div class="exec-nav">
-      <button class="btn" id="execPrev" ${idx===0?"disabled":""}>← Anterior</button>
-      ${allDone&&idx<total-1?"":`<button class="btn" id="execNextEx" ${idx===total-1?"disabled":""}>Próximo →</button>`}
-    </div>
   </div>`;
 }
 async function editarExercicioPrompt(st,e){
@@ -5527,10 +5498,7 @@ function bindExecucao(st,day){
     render();
   });
   bindExerciseProgress(st);
-  const prev=$("#execPrev"); if(prev) prev.onclick=()=>{execState.idx--;execState.tab="series";evoSelectedDate=null;render();window.scrollTo(0,0);};
-  const nextEx=$("#execNextEx"); if(nextEx) nextEx.onclick=()=>{execState.idx++;execState.tab="series";evoSelectedDate=null;render();window.scrollTo(0,0);};
   const next=$("#execNext"); if(next) next.onclick=()=>{execState.idx++;execState.tab="series";evoSelectedDate=null;render();window.scrollTo(0,0);};
-  const rest=$("#execRest"); if(rest) rest.onclick=()=>startTimer((e.rest??90));
   if(isTimed(e)){
     const todayLogsA=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
     const doneSet=new Set(todayLogsA.map(l=>l.setIndex));
@@ -5638,7 +5606,6 @@ function bindExecucao(st,day){
       if(nv===e.rest){ if(restInput) restInput.value=e.rest; return; }
       e.rest=nv; save();
       if(restInput) restInput.value=nv;
-      const chip=$("#execRest"); if(chip) chip.textContent="⏱ Descanso entre séries: "+nv+"s";
       syncSoon(st,"⏱ Descanso de "+e.name+": "+nv+"s ✓");
     };
     const restMinus=optsPanel.querySelector("[data-rest-minus]"), restPlus=optsPanel.querySelector("[data-rest-plus]");
@@ -6043,9 +6010,9 @@ function chatMessagesFor(st){
 function traduzErroChat(err){
   const msg=String((err && err.message)||err||"");
   if(/messages|student_messages|student_send_message|schema cache|does not exist|permission denied|404/i.test(msg))
-    return "Chat ainda não ativado no banco: rode o arquivo supabase/chat.sql no SQL Editor do Supabase e toque em Atualizar.";
+    return "Chat ainda não ativado no banco: rode o arquivo supabase/chat.sql no SQL Editor do Supabase e reabra o chat.";
   if(/fetch|network|failed to fetch|load failed|tempo esgotado/i.test(msg))
-    return "Falha de conexão ao carregar o chat. Confira a internet e toque em Atualizar.";
+    return "Falha de conexão ao carregar o chat. Confira a internet e reabra o chat.";
   return "Não carregou o chat: "+msg;
 }
 async function refreshChat(st, force){
@@ -6136,7 +6103,7 @@ function viewChat(){
   return `<div class="card chat-card">
     ${whatsappGroupButtonHtml()}
     <div class="row chat-head"><h2 style="flex:1">${isTrainer()?esc(st.name):"Ruan · Método R"}</h2>
-    <button class="btn small ghost" id="chatRefresh">↻ Atualizar</button></div>
+</div>
     ${convList}
     ${chatSyncError?`<p class="msg err">${esc(chatSyncError)}</p>`:""}
     ${isTrainer()&&sb&&!studentSavedInDb(st)?`<p class="msg err">⚠️ ${esc(st.name)} ainda não salvou no banco — toque em 💾 Salvar no banco no aluno para o chat funcionar no celular dele.</p>`:""}
@@ -6157,12 +6124,6 @@ function bindChat(){
   document.querySelectorAll("[data-chat-open]").forEach(b=>b.onclick=()=>{
     currentStudentId=b.dataset.chatOpen; chatSyncError=""; render();
   });
-  const refresh=$("#chatRefresh");
-  if(refresh) refresh.onclick=async()=>{
-    refresh.disabled=true; refresh.textContent="Atualizando...";
-    await refreshChat(st,true);
-    if(currentTab==="chat") render();
-  };
   const form=$("#chatForm");
   if(form) form.onsubmit=async(ev)=>{
     ev.preventDefault();
