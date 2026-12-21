@@ -1103,7 +1103,7 @@ function studentSaveState(st){
 async function saveStudentToDb(st){
   if(!st) return false;
   if(st.syncState==="enviando"){ toast("⏳ "+st.name+" já está salvando no banco..."); return false; }
-  if(studentSaveState(st)==="salvo"){ toast("✅ "+st.name+" já está salvo no banco."); return true; }
+  if(studentSaveState(st)==="salvo" && !pendingCommentsOf(st).length){ toast("✅ "+st.name+" já está salvo no banco."); return true; }
   const pending=pendingAssessmentsOf(st);
   const okStudent=await syncStudent(st,{silent:true});
   if(!okStudent){ render(); toast("⚠️ "+st.name+" NÃO salvou no banco: "+(st.syncError||"erro desconhecido")); return false; }
@@ -1116,6 +1116,14 @@ async function saveStudentToDb(st){
   for(const x of pendingPhotosOf(st)){
     const ok=await syncPhoto(st,x,{silent:true});
     if(!ok){ failedPhotos++; if(!firstPhotoError) firstPhotoError=x.syncError||""; }
+  }
+  let failedComments=0, firstCommentError="";
+  enrichPendingCommentNames([st]);
+  for(const c of pendingCommentsOf(st)){
+    const e=findExerciseForComment(st,c);
+    if(!e && !c.exerciseName){ failedComments++; if(!firstCommentError) firstCommentError="exercício do comentário não foi encontrado."; continue; }
+    const ok=await syncExerciseComment(st,e,c);
+    if(!ok){ failedComments++; if(!firstCommentError) firstCommentError=c.syncError||""; }
   }
   save(); render();
   if(st.anamnesisSyncError){
@@ -1130,6 +1138,10 @@ async function saveStudentToDb(st){
   }
   if(failedPhotos){
     toast("⚠️ "+st.name+": treino salvo, mas "+failedPhotos+" foto(s) não salvaram"+(firstPhotoError?": "+firstPhotoError:"."));
+    return false;
+  }
+  if(failedComments){
+    toast("⚠️ "+st.name+": treino salvo, mas "+failedComments+" comentário(s) não enviaram"+(firstCommentError?": "+firstCommentError:"."));
     return false;
   }
   toast("✅ "+st.name+" salvo no banco.");
@@ -1170,7 +1182,7 @@ async function loadRemoteStudents(){
   }catch(e){ console.warn("whatsappGroup load",e); }
   const {data:students,error} = await sb.from("students").select("*").eq("trainer_id", trainerUser.id).order("created_at");
   if(error){ toast("⚠️ Não carregou alunos do banco: "+error.message); return; }
-  if(!students || !students.length){ await syncPendingStudents(); return; } // banco vazio: envia alunos locais pendentes
+  if(!students || !students.length){ await syncPendingStudents(); await retryPendingComments(); return; } // banco vazio: envia alunos locais pendentes
   const ids = students.map(x=>x.id);
   const [{data:days},{data:logs},{data:sessions},{data:checkins},{data:habits},{data:comments},{data:chatMsgs},{data:assessments},{data:photos}] = await Promise.all([
     sb.from("workout_days").select("*").in("student_id", ids).order("position"),
@@ -1195,6 +1207,7 @@ async function loadRemoteStudents(){
   DB.students.forEach(x=>{ if(isUuid(x.remoteId)) prevByRemote[x.remoteId]=x; if(x.code) prevByCode[x.code]=x; });
   const prevLogs=DB.logs||[], prevSessions=DB.sessions||[], prevCheckins=DB.checkins||[],
         prevHabits=DB.habits||[], prevComments=DB.comments||[];
+  enrichPendingCommentNames(DB.students); // nome do exercício antes de trocar os ids locais pelos do banco
   DB.students = students.map(rs=>{
     const prev = prevByRemote[rs.id] || prevByCode[rs.access_code];
     const localId = prev ? prev.id : uid(); localIdByRemote[rs.id]=localId;
@@ -1231,9 +1244,13 @@ async function loadRemoteStudents(){
   DB.habits = (habits||[]).map(h=>({id:h.id, studentId:localIdByRemote[h.student_id], date:h.habit_date,
     cardio:h.cardio_min, steps:h.steps, water:h.water_cups, sleepH:h.sleep_hours}));
   DB.habits = DB.habits.concat(keepLocal(prevHabits,x=>x.studentId+"|"+x.date,DB.habits));
-  DB.comments = (comments||[]).map(c=>({id:c.id, studentId:localIdByRemote[c.student_id], exerciseId:c.exercise_id,
-    author:c.author, text:c.body, date:String(c.created_at||"").slice(0,10)}));
-  DB.comments = DB.comments.concat(keepLocal(prevComments,x=>x.id,DB.comments));
+  DB.comments = (comments||[]).map(c=>commentFromRemote(c, localIdByRemote[c.student_id]));
+  /* Comentários locais ainda não sincronizados ficam e são reenviados
+     abaixo; client_id impede duplicar os que já gravaram. */
+  const remoteCommentClients=new Set(DB.comments.map(c=>c.clientId).filter(Boolean));
+  DB.comments = DB.comments.concat((prevComments||[]).filter(c=>
+    c.syncState!=="ok" && !isUuid(c.remoteId||c.id) && studentIdsNow.has(c.studentId) &&
+    !(c.clientId && remoteCommentClients.has(c.clientId))));
   if(chatMsgs) DB.messages = chatMsgs.map(m=>({id:m.id, studentId:localIdByRemote[m.student_id], sender:m.sender,
     body:m.body, createdAt:m.created_at, readAt:m.read_at||null}));
   if(assessments){
@@ -1251,6 +1268,7 @@ async function loadRemoteStudents(){
   save();
   await loadVideoLibrary();
   await syncPendingStudents();
+  await retryPendingComments();
 }
 async function syncSetLog(st, e, si, load, reps, rir){
   if(!sb) return;
@@ -1284,6 +1302,211 @@ async function syncDeleteSetLog(st, e, si){
       if(error) toast("⚠️ Série desfeita no aparelho, mas não sincronizou.");
     }
   }catch(err){ console.warn("syncDeleteSetLog", err); }
+}
+/* ---------- Comentários de exercício sincronizados ----------
+   Treinador grava direto em exercise_comments (RLS: só próprios alunos);
+   aluno lê/envia pelas RPCs student_exercise_comments /
+   student_send_exercise_comment (supabase/comentarios.sql), que validam
+   o código do convite no servidor. client_id (id do aparelho) impede
+   duplicar em reenvio; exercise_name é a referência de reserva quando
+   o exercício ainda não tem id no banco ou foi recriado. */
+function commentSender(c){ return c.sender || (c.author==="Treinador" ? "trainer" : "student"); }
+function commentClientId(st,c){
+  if(!c.clientId) c.clientId=commentSender(c)+":"+(st.code||st.id)+":"+c.id;
+  return c.clientId;
+}
+function commentsForExercise(st,e){
+  return (DB.comments||[]).filter(c=>c.studentId===st.id &&
+    (c.exerciseId===e.id || (e.remoteId && c.exerciseId===e.remoteId) ||
+     (!c.exerciseId && c.exerciseName && normExName(c.exerciseName)===normExName(e.name))))
+    .sort((a,b)=>String(a.createdAt||a.date||"").localeCompare(String(b.createdAt||b.date||"")));
+}
+function commentStatusHtml(c){
+  if(c.syncState==="pendente") return ' <span class="muted">· enviando…</span>';
+  if(c.syncState==="erro") return ' <span class="sync-warn">· ⚠️ só neste aparelho</span>';
+  return "";
+}
+function commentFromRemote(r, studentId){
+  return {id:r.id, remoteId:r.id, studentId, exerciseId:r.exercise_id||null,
+    exerciseName:r.exercise_name||"", author:r.author,
+    sender:r.sender||(r.author==="Treinador"?"trainer":"student"),
+    text:r.body, clientId:r.client_id||"", date:String(r.created_at||"").slice(0,10),
+    createdAt:r.created_at||"", readAt:r.read_at||null, syncState:"ok", syncError:""};
+}
+function enrichPendingCommentNames(students){
+  const nameByKey={};
+  (students||[]).forEach(st=>(st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
+    nameByKey[st.id+"|"+e.id]=e.name;
+    if(e.remoteId) nameByKey[st.id+"|"+e.remoteId]=e.name;
+  })));
+  (DB.comments||[]).forEach(c=>{
+    if(!c.exerciseName && c.exerciseId) c.exerciseName=nameByKey[c.studentId+"|"+c.exerciseId]||"";
+  });
+}
+function mergeRemoteCommentsForStudent(st, rows){
+  const remote=(rows||[]).map(r=>commentFromRemote(r, st.id));
+  const remoteIds=new Set(remote.map(c=>c.id));
+  const remoteClients=new Set(remote.map(c=>c.clientId).filter(Boolean));
+  const pending=(DB.comments||[]).filter(c=>c.studentId===st.id && c.syncState!=="ok" &&
+    !isUuid(c.remoteId||c.id) && !remoteIds.has(c.id) &&
+    !(c.clientId && remoteClients.has(c.clientId)));
+  DB.comments=(DB.comments||[]).filter(c=>c.studentId!==st.id).concat(remote, pending);
+  save();
+}
+function findExerciseForComment(st,c){
+  for(const d of (st.days||[])) for(const e of (d.exercises||[])){
+    if(e.id===c.exerciseId || (e.remoteId && e.remoteId===c.exerciseId)) return e;
+  }
+  if(c.exerciseName){
+    for(const d of (st.days||[])) for(const e of (d.exercises||[])){
+      if(normExName(e.name)===normExName(c.exerciseName)) return e;
+    }
+  }
+  return null;
+}
+function pendingCommentsOf(st){
+  return (DB.comments||[]).filter(c=>c.studentId===st.id && c.syncState!=="ok" && !isUuid(c.remoteId||c.id));
+}
+function traduzErroComentario(err){
+  if(faltaSchemaBanco(err,["exercise_comments","student_exercise_comments","student_send_exercise_comment","client_id","exercise_name","sender","read_at"]))
+    return "rode supabase/comentarios.sql no SQL Editor do Supabase (uma vez só).";
+  return traduzErroSync(err);
+}
+async function syncExerciseComment(st, e, c){
+  if(!sb){ c.syncState="ok"; c.syncError=""; save(); return true; } // demonstração local
+  try{
+    e=e||findExerciseForComment(st,c);
+    if(e && !c.exerciseName) c.exerciseName=e.name;
+    const clientId=commentClientId(st,c);
+    const exerciseRemoteId=e && isUuid(e.remoteId||e.id) ? (e.remoteId||e.id)
+      : (isUuid(c.exerciseId) ? c.exerciseId : null);
+    if(session && session.role==="student"){
+      const {data,error}=await comTimeout(sb.rpc("student_send_exercise_comment",
+        {p_code:st.code, p_exercise_id:exerciseRemoteId,
+         p_exercise_name:c.exerciseName||"", p_body:c.text, p_client_id:clientId}),20000);
+      if(error || !data) throw error || new Error("student_send_exercise_comment retornou vazio");
+      c.id=data.id; c.remoteId=data.id;
+      c.exerciseId=data.exercise_id||c.exerciseId;
+      c.exerciseName=data.exercise_name||c.exerciseName;
+      c.author=data.author; c.sender=data.sender;
+      c.createdAt=data.created_at||c.createdAt; c.readAt=data.read_at||null;
+    } else if(trainerUser){
+      /* Exercício/aluno ainda sem id no banco: salva o aluno antes para
+         o comentário nascer ligado ao exercício certo. */
+      if(!isUuid(st.remoteId) || (e && !isUuid(e.remoteId||e.id)))
+        await syncStudent(st,{silent:true,render:false});
+      if(!isUuid(st.remoteId)) throw new Error("Aluno ainda não salvo no banco.");
+      const {data:existing,error:selErr}=await comTimeout(sb.from("exercise_comments")
+        .select("*").eq("client_id",clientId).maybeSingle(),20000);
+      if(selErr) throw selErr;
+      let row=existing;
+      if(!row){
+        const exId=e && isUuid(e.remoteId||e.id) ? (e.remoteId||e.id) : exerciseRemoteId;
+        const {data,error}=await comTimeout(sb.from("exercise_comments").insert({
+          student_id:st.remoteId, exercise_id:exId,
+          exercise_name:c.exerciseName||null, author:c.author||"Treinador",
+          sender:commentSender(c), body:String(c.text||"").slice(0,2000),
+          client_id:clientId, read_at:c.readAt||null}).select("*").single(),20000);
+        if(error){
+          const {data:again}=await sb.from("exercise_comments")
+            .select("*").eq("client_id",clientId).maybeSingle();
+          if(!again) throw error;
+          row=again;
+        } else row=data;
+      }
+      c.id=row.id; c.remoteId=row.id;
+      c.exerciseId=row.exercise_id||c.exerciseId;
+      c.exerciseName=row.exercise_name||c.exerciseName;
+      c.createdAt=row.created_at||c.createdAt; c.readAt=row.read_at||c.readAt||null;
+    } else throw new Error("Entre como treinador ou pelo convite do aluno para comentar.");
+    c.syncState="ok"; c.syncError=""; save();
+    return true;
+  }catch(err){
+    console.warn("syncExerciseComment",err);
+    c.syncState="erro"; c.syncError=traduzErroComentario(err); save();
+    return false;
+  }
+}
+async function sendExerciseComment(st, e, text){
+  const c={id:uid(), studentId:st.id, exerciseId:e.id, exerciseName:e.name,
+    author:isTrainer()?"Treinador":st.name,
+    sender:isTrainer()?"trainer":"student",
+    text:String(text||"").trim().slice(0,2000), date:todayISO(),
+    createdAt:new Date().toISOString(),
+    readAt:isTrainer()?new Date().toISOString():null,
+    syncState:sb?"pendente":"ok", syncError:""};
+  commentClientId(st,c);
+  DB.comments=DB.comments||[]; DB.comments.push(c); save(); render();
+  const ok=await syncExerciseComment(st,e,c);
+  toast(ok ? "💬 Comentário enviado"
+    : "⚠️ Comentário ficou neste aparelho e ainda não chegou: "+(c.syncError||"tente de novo ao reabrir o app."));
+  renderBackground();
+  return ok;
+}
+let retryingComments=false;
+async function retryPendingComments(){
+  if(!sb || !session || retryingComments) return 0;
+  retryingComments=true;
+  let sent=0;
+  try{
+    const students=session.role==="student"
+      ? DB.students.filter(s=>s.id===session.studentId) : DB.students;
+    for(const st of students){
+      enrichPendingCommentNames([st]);
+      for(const c of pendingCommentsOf(st)){
+        const e=findExerciseForComment(st,c);
+        if(!e && !c.exerciseName){
+          c.syncState="erro";
+          c.syncError="exercício do comentário não foi encontrado no treino atual.";
+          save(); continue;
+        }
+        if(await syncExerciseComment(st,e,c)) sent++;
+      }
+    }
+  }finally{ retryingComments=false; }
+  if(sent) renderBackground();
+  return sent;
+}
+async function refreshExerciseComments(st){
+  if(!st || !sb || !session) return false;
+  try{
+    let rows=null;
+    if(session.role==="student"){
+      const {data,error}=await comTimeout(sb.rpc("student_exercise_comments",{p_code:st.code}),20000);
+      if(error) throw error;
+      if(!data) throw new Error("student_exercise_comments retornou vazio");
+      rows=data;
+    } else if(trainerUser && isUuid(st.remoteId)){
+      const {data,error}=await comTimeout(sb.from("exercise_comments").select("*")
+        .eq("student_id",st.remoteId).order("created_at"),20000);
+      if(error) throw error;
+      rows=data||[];
+    } else return false;
+    mergeRemoteCommentsForStudent(st, rows);
+    await retryPendingComments();
+    return true;
+  }catch(e){ console.warn("refreshExerciseComments",e); return false; }
+}
+async function markExerciseCommentsRead(st, e){
+  if(!isTrainer() || !st) return;
+  const now=new Date().toISOString();
+  let changed=false;
+  (DB.comments||[]).forEach(c=>{
+    if(c.studentId!==st.id || commentSender(c)!=="student" || c.readAt) return;
+    if(e && !(c.exerciseId===e.id || (e.remoteId && c.exerciseId===e.remoteId) ||
+      (!c.exerciseId && c.exerciseName && normExName(c.exerciseName)===normExName(e.name)))) return;
+    c.readAt=now; changed=true;
+  });
+  if(!changed) return;
+  save(); renderNotifBadge();
+  if(sb && trainerUser && isUuid(st.remoteId)){
+    try{
+      let q=sb.from("exercise_comments").update({read_at:now})
+        .eq("student_id",st.remoteId).eq("sender","student").is("read_at",null);
+      if(e && isUuid(e.remoteId||e.id)) q=q.eq("exercise_id",e.remoteId||e.id);
+      await q;
+    }catch(err){ console.warn("markExerciseCommentsRead",err); }
+  }
 }
 async function syncSession(st, dayName, comment){
   if(!sb || !trainerUser || !isUuid(st.remoteId)) return;
@@ -1406,6 +1629,7 @@ async function entrarComoAluno(rawCode, viaConvite){
       if(data.whatsapp_group_url!==undefined){ DB.settings=DB.settings||{}; if(data.whatsapp_group_url){ DB.settings.whatsappGroupUrl=data.whatsapp_group_url; DB.settings.whatsappGroupDisabled=false; } }
       if(data.anamnesis) st.anamnesis=data.anamnesis;
       if(data.goal) st.goal=data.goal; if(data.restrictions) st.restrictions=data.restrictions;
+      enrichPendingCommentNames([st]);
       st.days = (data.days||[]).map(d=>({id:d.id, remoteId:d.id, name:d.name,
         exercises:(d.exercises||[]).map(e=>({id:e.id, remoteId:e.id, name:e.name, group:e.muscle_group,
           sets:e.sets, reps:e.rep_range, rest:e.rest_seconds, method:e.method, video:e.video_url||"", notes:e.notes||""}))}));
@@ -1414,6 +1638,10 @@ async function entrarComoAluno(rawCode, viaConvite){
       save();
       enter({role:"student", studentId:st.id});
       refreshChat(st,true).then(()=>{ if(session && session.role==="student") renderBackground(); });
+      refreshExerciseComments(st).then(()=>{
+        (DB.comments||[]).forEach(c=>knownCommentIds.add(c.id)); // comentários antigos não viram aviso ao entrar
+        if(session && session.role==="student") renderBackground();
+      });
       refreshStudentAssessments(st);
       refreshPhotos(st);
       return true;
@@ -1693,7 +1921,7 @@ function bindBilling(st){
 
 /* Notificações: dentro do app sempre; do navegador quando o aparelho permite.
    Push com o app fechado exige servidor de push (VAPID) — ver README. */
-let knownMsgIds=new Set(), knownSessionIds=new Set(), notifPollTimer=null, notifBaselineDone=false;
+let knownMsgIds=new Set(), knownSessionIds=new Set(), knownCommentIds=new Set(), notifPollTimer=null, notifBaselineDone=false;
 function notifiedKeys(){
   try{ return new Set(JSON.parse(localStorage.getItem("metodoRnotified")||"[]")); }catch(e){ return new Set(); }
 }
@@ -1719,6 +1947,9 @@ function collectAlerts(){
     DB.students.forEach(s=>{
       const unread=(DB.messages||[]).filter(m=>m.studentId===s.id&&m.sender==="student"&&!m.readAt).length;
       if(unread) alerts.push({key:"chat:"+s.id+":"+unread,icon:"💬",text:unread+" mensagem(ns) de "+s.name,tab:"chat",studentId:s.id});
+      const unreadComments=(DB.comments||[]).filter(c=>c.studentId===s.id&&commentSender(c)==="student"&&!c.readAt&&c.syncState==="ok").length;
+      if(unreadComments) alerts.push({key:"comments:"+s.id+":"+unreadComments,icon:"💬",kind:"comments",
+        text:unreadComments+" comentário(s) de "+s.name+" no treino",tab:"treino",studentId:s.id});
       const st=billingStatus(s);
       if(st.days!==null&&st.days<=7) alerts.push({key:"due:"+s.id+":"+s.dueDate,icon:"💳",text:s.name+" "+st.label,tab:"acompanhamento",studentId:s.id});
     });
@@ -1763,6 +1994,10 @@ function toggleNotifPanel(force){
   panel.querySelectorAll("[data-alert]").forEach(b=>b.onclick=()=>{
     const a=alerts[+b.dataset.alert]; if(!a) return;
     if(a.studentId) currentStudentId=a.studentId;
+    if(a.kind==="comments" && a.studentId){
+      const s=DB.students.find(x=>x.id===a.studentId);
+      if(s) markExerciseCommentsRead(s);
+    }
     currentTab=a.tab; panel.classList.add("hidden"); render(); window.scrollTo(0,0);
   });
   const pb=$("#notifPerm");
@@ -1790,6 +2025,7 @@ async function subscribePushIfConfigured(){
 function snapshotKnown(){
   knownMsgIds=new Set((DB.messages||[]).map(m=>m.id));
   knownSessionIds=new Set((DB.sessions||[]).map(x=>x.id));
+  knownCommentIds=new Set((DB.comments||[]).map(c=>c.id));
   notifBaselineDone=true;
 }
 function detectNewEvents(){
@@ -1802,6 +2038,19 @@ function detectNewEvents(){
     const s=DB.students.find(x=>x.id===m.studentId);
     browserNotify("Método R 💬", isTrainer()?((s?s.name:"Aluno")+": "+m.body.slice(0,80)):("Ruan: "+m.body.slice(0,80)), "msg:"+m.id);
     toast("💬 Nova mensagem"+(isTrainer()&&s?" de "+s.name:" do Ruan")+".");
+  });
+  (DB.comments||[]).forEach(c=>{
+    if(knownCommentIds.has(c.id)) return;
+    knownCommentIds.add(c.id);
+    if(c.syncState!=="ok") return;
+    const mine=isTrainer()?commentSender(c)==="trainer":commentSender(c)==="student";
+    if(mine) return;
+    const s=DB.students.find(x=>x.id===c.studentId);
+    browserNotify("Método R 💬",
+      isTrainer()?((s?s.name:"Aluno")+" comentou"+(c.exerciseName?" em "+c.exerciseName:"")+": "+c.text.slice(0,80))
+        :("Ruan comentou"+(c.exerciseName?" em "+c.exerciseName:"")+": "+c.text.slice(0,80)),
+      "comment:"+c.id);
+    toast("💬 Novo comentário"+(isTrainer()&&s?" de "+s.name:" do Ruan")+(c.exerciseName?" em "+c.exerciseName:"")+".");
   });
   if(isTrainer()) (DB.sessions||[]).forEach(x=>{
     if(knownSessionIds.has(x.id)) return;
@@ -1828,12 +2077,13 @@ async function refreshStudentData(){
     if(data.whatsapp_group_url!==undefined){ DB.settings=DB.settings||{}; if(data.whatsapp_group_url){ DB.settings.whatsappGroupUrl=data.whatsapp_group_url; DB.settings.whatsappGroupDisabled=false; } }
     if(data.anamnesis) st.anamnesis=data.anamnesis;
     if(data.goal) st.goal=data.goal; if(data.restrictions) st.restrictions=data.restrictions;
+    enrichPendingCommentNames([st]);
     st.days=(data.days||[]).map(d=>({id:d.id,remoteId:d.id,name:d.name,
       exercises:(d.exercises||[]).map(e=>({id:e.id,remoteId:e.id,name:e.name,group:e.muscle_group,
         sets:e.sets,reps:e.rep_range,rest:e.rest_seconds,method:e.method,video:e.video_url||"",notes:e.notes||""}))}));
     st.week=Array.isArray(data.week_schedule)?data.week_schedule:[null,null,null,null,null,null,null];
     save();
-    await Promise.all([refreshChat(st,true),refreshStudentAssessments(st),refreshPhotos(st)]);
+    await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st)]);
     return true;
   }catch(e){ console.warn("refreshStudentData",e); return false; }
 }
@@ -2997,7 +3247,7 @@ function exerciseCard(st,day,e,i){
   const last=lastLog(st.id,e.name);
   const todayLogs=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
   const vl=todayLogs.reduce((a,l)=>a+(+l.load||0)*(+l.reps||0),0);
-  const comments=DB.comments.filter(c=>c.studentId===st.id&&c.exerciseId===e.id).slice(-3);
+  const comments=commentsForExercise(st,e).slice(-3);
   return `<div class="ex" data-ex="${e.id}" data-day-id="${day.id}">
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small evo-open-btn" data-evo-ex="${esc(e.name)}" aria-label="Evolução de ${esc(e.name)}" title="Ver gráficos de evolução deste exercício">📈</button>${exerciseOptionsButton(e)}</div>
@@ -3014,12 +3264,12 @@ function exerciseCard(st,day,e,i){
         <label>Reps<input type="number" min="0" data-f="reps" data-si="${si}" value="${log.reps??""}"></label>
         <button class="btn small primary set-check ${done?"done":""}" data-save-set="${si}" aria-pressed="${done}" aria-label="${done?"Série "+(si+1)+" registrada — tocar para desfazer":"Registrar série "+(si+1)}" title="${done?"Série registrada ✓ — toque para desfazer":"Salvar série e iniciar descanso"}">✓</button></div>`;
     }).join("")}
-    <details class="more"><summary>💬 Comentar${comments.length?" ("+comments.length+")":""}${isTrainer()?" · mais opções":""}</summary>
+    <details class="more" data-comment-details><summary>💬 Comentar${comments.length?" ("+comments.length+")":""}${isTrainer()?" · mais opções":""}</summary>
       <div class="row">
-        <input placeholder="Escreva um comentário" data-comment>
+        <input placeholder="Escreva um comentário" data-comment maxlength="2000">
         <button class="btn small" data-send-comment>Enviar</button>
       </div>
-      ${comments.map(c=>`<p class="muted">💬 ${esc(c.author)}: ${esc(c.text)}</p>`).join("")}
+      ${comments.map(c=>`<p class="muted">💬 ${esc(c.author)}: ${esc(c.text)}${commentStatusHtml(c)}</p>`).join("")}
       ${isTrainer()?`<div class="row" style="margin-top:8px"><button class="btn small danger" data-remove-ex>Retirar</button></div>`:""}
     </details>
   </div>`;
@@ -3049,7 +3299,7 @@ function viewExecucao(st,day){
   const nSets=displayedSets(st,e);
   const activeSi=Array.from({length:nSets},(_,si)=>si).find(si=>!logBySi[si]);
   const allDone=activeSi===undefined;
-  const comments=DB.comments.filter(c=>c.studentId===st.id&&c.exerciseId===e.id);
+  const comments=commentsForExercise(st,e);
   const tab=execState.tab||"series";
   const rows=Array.from({length:nSets},(_,si)=>{
     const log=logBySi[si]||{};
@@ -3114,8 +3364,8 @@ function viewExecucao(st,day){
       </div>`}
     </div>
     `:`<div class="exec-comments">
-      ${comments.map(c=>`<p class="exec-comment">💬 <strong>${esc(c.author)}:</strong> ${esc(c.text)}</p>`).join("")||'<p class="muted">Nenhum comentário ainda neste exercício.</p>'}
-      <div class="row"><input placeholder="Escreva um comentário" data-exec-comment value="${esc(execCommentPrefill)}">
+      ${comments.map(c=>`<p class="exec-comment">💬 <strong>${esc(c.author)}:</strong> ${esc(c.text)}${commentStatusHtml(c)}</p>`).join("")||'<p class="muted">Nenhum comentário ainda neste exercício.</p>'}
+      <div class="row"><input placeholder="Escreva um comentário" data-exec-comment maxlength="2000" value="${esc(execCommentPrefill)}">
       <button class="btn small" data-exec-send-comment>Enviar</button></div>
     </div>`}
     <div class="exec-nav">
@@ -3128,7 +3378,11 @@ function bindExecucao(st,day){
   const idx=execState.idx, e=day.exercises[idx]; if(!e) return;
   const back=$("#execBack"); if(back) back.onclick=()=>{execState=null;render();window.scrollTo(0,0);};
   document.querySelectorAll("[data-exec-goto]").forEach(b=>b.onclick=()=>{execState.idx=+b.dataset.execGoto;render();window.scrollTo(0,0);});
-  document.querySelectorAll("[data-exec-tab]").forEach(b=>b.onclick=()=>{execState.tab=b.dataset.execTab;render();});
+  document.querySelectorAll("[data-exec-tab]").forEach(b=>b.onclick=()=>{
+    execState.tab=b.dataset.execTab;
+    if(execState.tab==="comentarios") markExerciseCommentsRead(st,e);
+    render();
+  });
   const prev=$("#execPrev"); if(prev) prev.onclick=()=>{execState.idx--;execState.tab="series";render();window.scrollTo(0,0);};
   const nextEx=$("#execNextEx"); if(nextEx) nextEx.onclick=()=>{execState.idx++;execState.tab="series";render();window.scrollTo(0,0);};
   const next=$("#execNext"); if(next) next.onclick=()=>{execState.idx++;execState.tab="series";render();window.scrollTo(0,0);};
@@ -3268,13 +3522,18 @@ function bindExecucao(st,day){
     const openDayMenuBtn=optsPanel.querySelector("[data-open-day-menu]");
     if(openDayMenuBtn) openDayMenuBtn.onclick=()=>openDayMenu(st,day);
   }
+  if((execState.tab||"series")==="comentarios") markExerciseCommentsRead(st,e);
   const send=document.querySelector("[data-exec-send-comment]");
-  if(send) send.onclick=()=>{
+  if(send) send.onclick=async()=>{
     const inp=document.querySelector("[data-exec-comment]");
     const text=inp.value.trim(); if(!text) return;
-    DB.comments.push({id:uid(),studentId:st.id,exerciseId:e.id,author:isTrainer()?"Treinador":st.name,text,date:todayISO()});
-    execCommentPrefill="";
-    save(); toast("Comentário enviado"); render();
+    inp.value=""; execCommentPrefill="";
+    send.disabled=true;
+    await sendExerciseComment(st,e,text);
+  };
+  const execCommentInput=document.querySelector("[data-exec-comment]");
+  if(execCommentInput && send) execCommentInput.onkeydown=ev=>{
+    if(ev.key==="Enter"){ ev.preventDefault(); send.click(); }
   };
 }
 
@@ -3399,11 +3658,20 @@ function bindTreino(){
       toast(load>prevBest && prevBest>0 ? "🏆 Recorde de carga!" : (top && reps>=top ? "Topo da faixa! Sugestão: aumente a carga na próxima. 📈" : "Série salva ✓"));
       startTimer(e.rest||90); render();
     });
+    const commentDetails=card.querySelector("[data-comment-details]");
+    if(commentDetails) commentDetails.addEventListener("toggle",()=>{
+      if(commentDetails.open) markExerciseCommentsRead(st,e);
+    });
     const send=card.querySelector("[data-send-comment]");
-    if(send) send.onclick=()=>{
-      const text=card.querySelector("[data-comment]").value.trim(); if(!text) return;
-      DB.comments.push({id:uid(),studentId:st.id,exerciseId:e.id,author:isTrainer()?"Treinador":st.name,text,date:todayISO()});
-      save(); toast("Comentário enviado"); render();
+    if(send) send.onclick=async()=>{
+      const inp=card.querySelector("[data-comment]");
+      const text=inp.value.trim(); if(!text) return;
+      inp.value=""; send.disabled=true;
+      await sendExerciseComment(st,e,text);
+    };
+    const commentInput=card.querySelector("[data-comment]");
+    if(commentInput && send) commentInput.onkeydown=ev=>{
+      if(ev.key==="Enter"){ ev.preventDefault(); send.click(); }
     };
     const edit=card.querySelector("[data-edit-ex]");
     if(edit) edit.onclick=()=>{
