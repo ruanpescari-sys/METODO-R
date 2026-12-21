@@ -569,6 +569,7 @@ table{display:block;overflow-x:auto;max-width:100%}
 .add-day-btn{width:100%;padding:14px;min-height:52px;margin:2px 0 12px;border-style:dashed}
 .plan-full .add-day-btn{margin-top:10px}
 .new-student-actions .big-action{flex:1 1 190px;padding:14px;min-height:52px}
+.new-student-actions .btn:disabled{opacity:.45;cursor:default}
 
 /* Evolução por exercício estilo PersonalGO: gráfico grande, métrica/período, toque no ponto */
 .evo-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
@@ -4362,10 +4363,12 @@ function viewAlunos(){
   ${alunosAtencaoHtml()}
   <details class="card section"><summary>＋ Novo aluno</summary>
     <label>Nome <input id="newName"></label>
-    ${DB.students.length?`<label>Copiar treino de<select id="copySource">${DB.students.map(x=>`<option value="${x.id}" ${x.id===currentStudentId?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>`:""}
+    <label>Divisão pré-estabelecida<select id="newDivision"><option value="" selected>Em branco (sem divisão)</option>${DB.divisions.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} · ${(d.days||[]).length} treino${(d.days||[]).length===1?"":"s"}</option>`).join("")}</select></label>
+    ${DB.students.length?`<label>Copiar treino de<select id="copySource"><option value="" selected>Não copiar de ninguém</option>${DB.students.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></label>`:""}
+    <p class="muted">🌱 Começar do zero usa a divisão escolhida (ou em branco total), sem herdar nada de outra aluna. Copiar só acontece se você escolher alguém em “Copiar treino de”.</p>
     <div class="row new-student-actions">
       <button id="startStudentZero" class="btn primary big-action">🌱 Começar do zero</button>
-      ${DB.students.length?`<button id="copyStudent" class="btn big-action">📋 Copiar treino para o novo aluno</button>`:""}
+      ${DB.students.length?`<button id="copyStudent" class="btn big-action" disabled>📋 Copiar treino para o novo aluno</button>`:""}
     </div>
   </details>`;
 }
@@ -4387,24 +4390,32 @@ function bindAlunos(){
     document.querySelectorAll(".card .list-item[data-open], .card .list-item button[data-open]").forEach(()=>{});
     const att=[...document.querySelectorAll("h2")].find(h=>h.textContent.includes("Precisam de atenção"));
     if(att&&att.parentElement) att.parentElement.querySelectorAll(".list-item").forEach(i=>i.style.display=normExName(i.textContent).includes(q)?"":"none");};
+  const copySel=$("#copySource"), copyBtn=$("#copyStudent");
+  /* Copiar só com escolha explícita: em branco o botão fica desligado. */
+  if(copySel&&copyBtn) copySel.onchange=()=>{ copyBtn.disabled=!copySel.value; };
   const startZeroBtn=$("#startStudentZero");
   if(startZeroBtn) startZeroBtn.onclick=()=>{
     if(window.__addingStudent) return; window.__addingStudent=true;
     setTimeout(()=>window.__addingStudent=false,1500);
     const name=$("#newName").value.trim().slice(0,80);
     if(!name){ window.__addingStudent=false; return toast("Digite o nome do aluno"); }
-    /* Novo de verdade: nenhum dia, exercício, semana ou dado de outro aluno. */
-    const st=ensurePlanDates(makeStudent(name,null));
-    st.divisionName="Do zero";
+    /* Novo de verdade: divisão pré-estabelecida escolhida ou em branco
+       total. Nunca herda treino, anamnese ou cobrança de outra aluna —
+       o campo “Copiar treino de” não entra aqui. */
+    const divSel=$("#newDivision");
+    const division=(divSel&&divSel.value)?DB.divisions.find(d=>d.id===divSel.value)||null:null;
+    const st=ensurePlanDates(makeStudent(name,division));
+    if(division){ applyLibraryVideos(st.days); } else { st.divisionName="Do zero"; }
     DB.students.push(st); currentStudentId=st.id; selectedDayIdx=null; planViewMode="dia"; currentTab="treino"; save(); render(); syncStudent(st);
   };
-  const copyBtn=$("#copyStudent");
   if(copyBtn) copyBtn.onclick=()=>{
     if(window.__addingStudent) return; window.__addingStudent=true;
     setTimeout(()=>window.__addingStudent=false,1500);
     const srcSel=$("#copySource");
-    const src=(srcSel&&DB.students.find(x=>x.id===srcSel.value))||student(); if(!src) return;
-    const name=$("#newName").value.trim()||("Cópia de "+src.name);
+    /* Sem ninguém escolhido não copia nada — sem cair na aluna atual. */
+    const src=(srcSel&&srcSel.value)?DB.students.find(x=>x.id===srcSel.value):null;
+    if(!src){ window.__addingStudent=false; return toast("Escolha de quem copiar em “Copiar treino de” — ou use 🌱 Começar do zero."); }
+    const name=$("#newName").value.trim().slice(0,80)||("Cópia de "+src.name);
     const st=makeStudent(name,null);
     st.divisionName=src.divisionName||"";
     st.days=JSON.parse(JSON.stringify(src.days||[]));
