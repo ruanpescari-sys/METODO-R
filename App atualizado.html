@@ -2796,7 +2796,6 @@ function finishTimer(){
   if(document.hidden && "Notification" in window && Notification.permission==="granted"){
     try{ new Notification("Método R — descanso acabou 💪",{body:"Bora pra próxima série!",tag:"metodo-r-descanso"}); }catch(e){}
   }
-  toast("⏱ Descanso acabou — bora pra próxima série 💪");
   clearTimeout(timerCloseTimeout);
   timerCloseTimeout=setTimeout(()=>{ if(!timerInt) closeTimer(); },3000);
 }
@@ -2975,7 +2974,7 @@ function billingCardHtml(st){
       <button class="btn primary" id="savePlan">Salvar cobrança</button>
       <button class="btn" id="markPaid">✅ Marcar como pago e renovar</button>
     </div>
-    <p class="muted">${b.lastPaidAt?"Último pagamento: "+dataBR2(b.lastPaidAt)+" · ":""}Aviso automático 7 dias antes e no vencimento.</p>
+    ${b.lastPaidAt?`<p class="muted">Último pagamento: ${dataBR2(b.lastPaidAt)}</p>`:""}
     ${(b.history||[]).length?`<table>${b.history.slice(0,6).map(h=>`<tr><td>${dataBR2(h.paidAt)}</td><td>${esc(h.plan||"plano")}</td><td>${h.amount?"R$ "+esc(h.amount):"-"}</td></tr>`).join("")}</table>
     <button class="btn small" id="undoPaid">Desfazer última renovação</button>`:""}
     </details>`;
@@ -3393,7 +3392,6 @@ function photosCardHtml(st){
       <label>Data da foto (edite se for antiga)<input data-photo-date type="date" value="${todayISO()}"></label>
       <label class="btn primary photo-gallery-btn">📱 Adicionar foto da galeria<input data-photo-file type="file" accept="image/*" class="photo-file-input" aria-label="Adicionar foto de evolução da galeria"></label>
     </div>
-    <p class="muted">Toque no botão para escolher uma foto da galeria do celular.</p>
     ${photos.length?`<div class="photos">${photos.map(p=>`<figure style="margin:0">
       <button class="photo-thumb ${p.id===compareA||p.id===compareB?"selected":""}" data-compare="${p.id}" aria-label="Comparar foto de ${dataBR2(p.date)}">
       <img src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="Foto de evolução"></button>
@@ -3681,7 +3679,6 @@ function posturalLinkHtml(st){
   return `<div class="card postural-link-card">
     <button class="btn primary big postural-open-btn" data-postural-toggle aria-expanded="${open}">
       🧍 Avaliação postural${count?` · ${count}/4 fotos`:""}</button>
-    <p class="muted">Frente, costas, lado direito e lado esquerdo — com linhas amarelas e laudo técnico do treinador.</p>
     ${open?posturalSectionHtml(st):""}
   </div>`;
 }
@@ -4094,15 +4091,14 @@ function viewAlunos(){
   const trainedToday=new Set(DB.sessions.filter(x=>x.date===today).map(x=>x.studentId));
   const dueSoon=DB.students.filter(x=>{const d=dueDays(x); return d!==null&&d<=7;});
   return `<div class="card"><h2>Alunos</h2>
-  <p class="muted summary-line">${DB.students.length} aluno(s) · ${trainedToday.size} treinaram hoje${dueSoon.length?` · ${dueSoon.length} vencem em até 7 dias`:""}</p>
+  <p class="muted summary-line">${trainedToday.size} treinaram hoje${dueSoon.length?` · ${dueSoon.length} vencem em até 7 dias`:""}</p>
   <input id="searchStudent" placeholder="Buscar aluno pelo nome" aria-label="Buscar aluno pelo nome">
   <div id="studentList">${DB.students.map(x=>studentRow(x)).join("")||'<p class="muted">Nenhum aluno ainda. Adicione em “＋ Novo aluno” abaixo.</p>'}</div></div>
   ${alunosAtencaoHtml()}
   <details class="card section"><summary>＋ Novo aluno</summary>
-    <label>Nome <input id="newName" placeholder="Nome do aluno"></label>
+    <label>Nome <input id="newName"></label>
     <label>Divisão inicial <select id="newDivision">${DB.divisions.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join("")}<option value="">🌱 Começar do zero (sem treino)</option></select></label>
     <div class="row"><button id="addStudent" class="btn primary">Adicionar</button></div>
-    <p class="muted"><strong>Ou monte do seu jeito:</strong> comece sem herdar treino de ninguém ou copie de outro aluno.</p>
     ${DB.students.length?`<label>Copiar treino de<select id="copySource">${DB.students.map(x=>`<option value="${x.id}" ${x.id===currentStudentId?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>`:""}
     <div class="row new-student-actions">
       <button id="startStudentZero" class="btn primary big-action">🌱 Começar do zero</button>
@@ -4192,7 +4188,6 @@ function bindAlunos(){
 function viewMais(){
   const st=student();
   return `<div class="card"><h2>Mais</h2>
-  <p class="muted">Montagem e configurações — o dia a dia fica nas abas de cima.</p>
   <div class="mais-menu">
     <button class="btn mais-item" data-mais-goto="divisoes"><span aria-hidden="true">📋</span><span><strong>Modelos de divisão</strong><small>${st?`Aplicar ou trocar a divisão de ${esc(st.name)}`:"Escolher a divisão pronta do aluno"}</small></span><span aria-hidden="true">›</span></button>
     <button class="btn mais-item" data-mais-goto="biblioteca"><span aria-hidden="true">📚</span><span><strong>Biblioteca de vídeos</strong><small>Vídeos de execução e upload da galeria</small></span><span aria-hidden="true">›</span></button>
@@ -4222,8 +4217,8 @@ async function syncDivisionTemplates(){
 }
 /* Divisões */
 function viewDivisoes(){
-  return maisBackHtml()+studentPicker()+`<div class="card"><h2>Modelos de divisão</h2><p class="muted">Escolha o modelo e toque em Aplicar — os treinos do aluno ficam divididos pelos dias desse modelo.</p>
-  ${DB.divisions.map(d=>`<div class="list-item"><span><strong>${esc(d.name)}</strong><br><small class="muted">${d.days.length} treinos: ${d.days.map(x=>esc(x.name)).join(" · ")}</small></span>
+  return maisBackHtml()+studentPicker()+`<div class="card"><h2>Modelos de divisão</h2>
+  ${DB.divisions.map(d=>`<div class="list-item"><span><strong>${esc(d.name)}</strong><br><small class="muted">${d.days.map(x=>esc(x.name)).join(" · ")}</small></span>
     <span class="row" style="flex:0 0 auto"><button class="btn small" data-rename-div="${esc(d.id)}">Renomear</button>
     <button class="btn small primary" data-apply-div="${esc(d.id)}">Aplicar</button></span></div>`).join("")}
   </div>`;
@@ -4270,7 +4265,7 @@ function bibliotecaListaHtml(){
       <div class="lib-main"><strong>${esc(x.name)}</strong>${x.syncState==="erro"?` <span class="sync-warn">⚠️ só neste aparelho</span>`:x.syncState==="pendente"?` <span class="muted">💾 pendente</span>`:""}<br>
       ${isDirectVideo(x.video)
         ? `<details class="more video-details"><summary>▶️ ${isGalleryVideo(x.video)?"Assistir vídeo da galeria":"Assistir vídeo"}</summary>${directVideoTag(x.video)}</details>`
-        : `<a class="video-link" href="${esc(safeHttpUrl(x.video))}" target="_blank" rel="noopener">▶️ ${esc(x.video)}</a>`}</div>
+        : `<a class="video-link" href="${esc(safeHttpUrl(x.video))}" target="_blank" rel="noopener">▶️ Assistir vídeo</a>`}</div>
       <span class="row lib-actions">
         <button class="btn small" data-lib-edit="${esc(x.id)}">✏️ Editar</button>
         <button class="btn small danger" data-lib-del="${esc(x.id)}">Excluir</button>
@@ -4281,7 +4276,7 @@ function bibliotecaListaHtml(){
 function viewBiblioteca(){
   const editando=bibliotecaEditId?videoLibrary().find(x=>x.id===bibliotecaEditId):null;
   return maisBackHtml()+`<div class="card"><h2>📚 Biblioteca de vídeos</h2>
-  <p class="muted">Cadastre exercício + vídeo uma vez. Ao montar ou substituir em qualquer aluno, o vídeo entra sozinho. Links já usados nos alunos entram aqui automaticamente.</p>
+  <p class="muted">Cadastre uma vez — o vídeo entra sozinho ao montar ou substituir.</p>
   ${videoLibrarySyncError?`<p class="msg err">${esc(videoLibrarySyncError)}</p>`:""}
   <div class="lib-form">
     <label>Exercício<input id="libName" placeholder="Ex.: Elevação pélvica" value="${esc(editando?editando.name:"")}"></label>
@@ -4293,8 +4288,7 @@ function viewBiblioteca(){
       <button class="btn" id="libImport">↻ Importar links dos alunos</button>
     </div>
     <div class="lib-upload">
-      <strong>📱 Ou envie um vídeo da galeria</strong>
-      <p class="muted">Preencha o exercício e o grupamento acima e escolha o vídeo no celular. Ele entra na biblioteca e o aluno assiste direto no treino. Dica: vídeo curto, só a execução (até ${LIB_VIDEO_MAX_MB} MB) — sobe rápido e não enche o espaço.</p>
+      <p class="muted">Vídeo curto, só a execução (até ${LIB_VIDEO_MAX_MB} MB).</p>
       <input type="file" id="libFile" accept="video/*" class="hidden" aria-label="Escolher vídeo da galeria">
       <button class="btn primary" id="libUploadBtn">📱 Enviar vídeo da galeria</button>
       <div id="libUploadBox" class="hidden">
@@ -4303,7 +4297,6 @@ function viewBiblioteca(){
       </div>
     </div>
   </div>
-  <p class="muted summary-line">${videoLibrary().length} exercício(s) com vídeo na biblioteca</p>
   <div class="row lib-filters">
     <input id="libSearch" placeholder="Buscar exercício" value="${esc(bibliotecaBusca)}" aria-label="Buscar na biblioteca">
     <select id="libGroupFilter" aria-label="Filtrar por grupamento"><option value="">Todos os grupamentos</option>${GROUPS.map(g=>`<option value="${esc(g)}" ${bibliotecaGrupo===g?"selected":""}>${esc(g)}</option>`).join("")}</select>
@@ -4459,7 +4452,7 @@ function viewWeekRoutine(st,dow){
       ${isTrainer()&&ativo?`<label class="week-note-edit">Orientação do descanso ativo<input data-week-note="${i}" maxlength="80" value="${esc(note)}" placeholder="Ex.: 30 min caminhada, mobilidade leve" aria-label="Orientação do descanso ativo de ${w}"></label>`:""}
     </div>`;
   }).join("")}</div>
-  ${isTrainer()?`<p class="muted week-hint">Arraste ⠿ para trocar o dia — soltar sobre outro dia troca os dois. No menu à direita: treino, 🚶 descanso ativo ou 😴 descanso total.</p>`:""}`;
+  ${isTrainer()?`<p class="muted week-hint">Arraste ⠿ para trocar o dia.</p>`:""}`;
 }
 function moverTreinoSemana(st, from, to){
   if(from===to || from<0 || to<0 || from>6 || to>6) return false;
@@ -4534,7 +4527,9 @@ function bindWeekDrag(st){
   });
 }
 function methodBadge(e){
-  return `<span class="method-badge" data-method-badge title="Método utilizado neste exercício">${esc(e.method||"Séries fixas")}</span>`;
+  const m=(e.method||"Séries fixas").trim();
+  if(!m || m==="Séries fixas") return "";
+  return `<span class="method-badge" data-method-badge title="Método utilizado neste exercício">${esc(m)}</span>`;
 }
 function divisionBadge(st){
   if(!st||!st.divisionName) return "";
@@ -5088,7 +5083,7 @@ function viewTreino(){
   :(!isTrainer()&&st.days.length&&selectedDayIdx<0)?(isActiveRest((st.week||[])[dow])
       ?`<div class="card active-rest-today"><h2>🚶 Hoje é descanso ativo</h2><p>${esc(activeRestNote((st.week||[])[dow])||"Caminhada leve, cardio leve ou mobilidade — sem forçar.")}</p><p class="muted">Toque num treino acima se quiser ver outro dia.</p></div>`
       :'<div class="card">Hoje é descanso total. 😴 Toque num treino acima se quiser ver outro dia.</div>')
-  :day?`<div class="card day-panel" id="dayCard">${divisionBadge(st)}${isTrainer()?`<div class="row day-panel-head"><input class="day-name-input" data-plan-day-name="${selectedDayIdx}" value="${esc(day.name)}" aria-label="Nome do treino (editável)" title="Nome do treino — toque para editar">${dayMenuButton(day,selectedDayIdx)}</div>`:`<h2>${esc(day.name)}</h2>`}
+  :day?`<div class="card day-panel" id="dayCard">${isTrainer()?`<div class="row day-panel-head"><input class="day-name-input" data-plan-day-name="${selectedDayIdx}" value="${esc(day.name)}" aria-label="Nome do treino (editável)" title="Nome do treino — toque para editar"></div>`:`<h2>${esc(day.name)}</h2>`}
     <button class="btn primary big exec-start" id="startExec">▶️ Executar treino</button>
     <div id="exList">${day.exercises.map((e,i)=>exerciseCard(st,day,e,i)).join("")||'<p class="muted">Sem exercícios neste dia.</p>'}</div>
     ${isTrainer()?`<button class="btn" id="addExercise">➕ Acrescentar exercício</button>`:""}
@@ -5103,7 +5098,7 @@ function videoLinkRow(e){
   const linkHtml=url
     ? (isDirectVideo(url)
         ? `<span class="video-link">▶️ ${isGalleryVideo(url)?"Vídeo da galeria":"Vídeo de execução"}</span>`
-        : `<a class="video-link" href="${esc(url)}" target="_blank" rel="noopener" title="Abrir vídeo de execução">▶️ ${esc(url)}</a>`)
+        : `<a class="video-link" href="${esc(url)}" target="_blank" rel="noopener" title="Abrir vídeo de execução">▶️ Abrir vídeo</a>`)
     : `<span class="video-link-empty">sem link</span>`;
   return `<details class="more video-details"><summary>${url?"▶️ Vídeo de execução":"🔗 Vídeo (sem link)"}</summary>
     <div class="video-link-row">${linkHtml}
@@ -5126,9 +5121,7 @@ function viewPlanejamentoCompleto(st){
   const allCollapsed=st.days.length>0 && st.days.every(d=>collapsedPlanDays.has(planDayKey(st,d)));
   const anyCollapsed=st.days.some(d=>collapsedPlanDays.has(planDayKey(st,d)));
   return `<div class="card plan-full" id="planFullCard">
-    <h2>Planejamento completo</h2>
-    ${divisionBadge(st)}
-    <p class="muted summary-line">${st.days.length} dias · ${totalEx} exercícios · ${totalSets} séries</p>
+    <p class="muted summary-line">${totalEx} exercícios · ${totalSets} séries</p>
     <div class="row plan-collapse-bar">
       <button class="btn big-action" id="collapseAllDays" ${allCollapsed?"disabled":""}>➖ Minimizar todos</button>
       <button class="btn big-action" id="expandAllDays" ${anyCollapsed?"":"disabled"}>➕ Maximizar todos</button>
@@ -5292,11 +5285,10 @@ function viewExecucao(st,day){
       <span class="exec-set-num">${done?"✓":si+1}</span>
       <span class="timed-prescription">⏱️ ${fmtDuration(durationOf(e))}</span>
       <span class="timed-status">${done?"Concluído ✓":si===activeSi?"Bloco atual":"Aguardando"}</span>
-      <button class="btn small exec-set-menu-btn" data-exec-menu="${si}" aria-label="Opções do bloco ${si+1}" aria-expanded="false">⋮</button>
+      ${done?`<button class="btn small exec-set-menu-btn" data-exec-menu="${si}" aria-label="Opções do bloco ${si+1}" aria-expanded="false">⋮</button>
       <div class="exec-set-menu hidden" data-exec-menu-panel="${si}">
-        <button class="btn small" data-exec-rest="${si}">⏱ Descanso ${(e.rest??90)}s</button>
-        ${done?`<button class="btn small danger" data-exec-clear="${si}">Limpar bloco</button>`:""}
-      </div>
+        <button class="btn small danger" data-exec-clear="${si}">Limpar bloco</button>
+      </div>`:""}
     </div>`;
     return `<div class="exec-set ${done?"done":""} ${si===activeSi?"active":""}" data-exec-set="${si}">
       <span class="exec-set-num">${done?"✓":si+1}</span>
@@ -5304,17 +5296,16 @@ function viewExecucao(st,day){
         placeholder="${esc(String(e.reps).split("-")[0])}" value="${log.reps??""}"></label>
       <label>Peso (kg)<input type="number" step="0.5" min="0" inputmode="decimal" data-exec-f="load" data-si="${si}"
         placeholder="${last?last.load:"0"}" value="${log.load??(si===activeSi&&last?last.load:"")}"></label>
-      <button class="btn small exec-set-menu-btn" data-exec-menu="${si}" aria-label="Opções da série ${si+1}" aria-expanded="false">⋮</button>
+      ${done?`<button class="btn small exec-set-menu-btn" data-exec-menu="${si}" aria-label="Opções da série ${si+1}" aria-expanded="false">⋮</button>
       <div class="exec-set-menu hidden" data-exec-menu-panel="${si}">
-        <button class="btn small" data-exec-rest="${si}">⏱ Descanso ${(e.rest??90)}s</button>
-        ${done?`<button class="btn small danger" data-exec-clear="${si}">Limpar série</button>`:""}
-      </div>
+        <button class="btn small danger" data-exec-clear="${si}">Limpar série</button>
+      </div>`:""}
     </div>`;
   }).join("");
   return `<div class="card exec-card">
     <div class="exec-top">
       <button class="btn small" id="execBack">← Lista</button>
-      <div class="exec-title"><strong>Executando Treino</strong><small>${st.divisionName?esc(st.divisionName)+" · ":""}${esc(day.name)}</small></div>
+      <div class="exec-title"><small>${st.divisionName?esc(st.divisionName)+" · ":""}${esc(day.name)}</small></div>
       <span class="exec-pos">${idx+1}/${total}</span>
     </div>
     <div class="exec-progress">${day.exercises.map((x,i)=>`<button class="exec-seg ${i===idx?"now":i<idx?"past":""}" data-exec-goto="${i}" aria-label="Ir para ${esc(x.name)}"></button>`).join("")}</div>
@@ -5329,7 +5320,7 @@ function viewExecucao(st,day){
     ${tab==="series"?`
     ${isTimed(e)?(()=>{ const a=ensureAeroTimer(st,e,allDone?nSets-1:activeSi);
       return `<div class="aero-timer ${a.done?"done":""}" data-aero-timer>
-      <div class="aero-label">⏱️ ${esc(e.name)}${nSets>1?" · bloco "+((allDone?nSets:activeSi+1))+" de "+nSets:""}</div>
+      <div class="aero-label">⏱️${nSets>1?" Bloco "+((allDone?nSets:activeSi+1))+" de "+nSets:""}</div>
       <div class="aero-clock" data-aero-clock>${fmtTimer(a.left)}</div>
       <div class="timer-progress aero-progress"><span data-aero-progress style="width:${a.total>0?Math.max(0,Math.min(100,a.left/a.total*100)):0}%"></span></div>
       <div class="aero-actions">
@@ -5359,14 +5350,7 @@ function viewExecucao(st,day){
           <button class="btn small" data-exec-seq-down="${i}" ${i===total-1?"disabled":""} aria-label="Descer ${esc(x.name)}">↓</button>
         </div>`).join("")}</div>
       </div>`+exerciseQuickTools(e,idx,total,st,day).replace("ex-options-panel hidden","ex-options-panel"):`<div class="ex-options-panel exec-student-opts">
-        <div class="ex-opt-section"><span class="ex-opt-title">🏋️ Técnica avançada (método)</span>
-          <p class="exec-opt-info">${esc(e.method||"Séries fixas")}</p></div>
-        ${isTimed(e)?`<div class="ex-opt-section"><span class="ex-opt-title">⏱️ Tempo do exercício</span>
-          <p class="exec-opt-info">${prescriptionText(e)}</p></div>`:""}
-        <div class="ex-opt-section"><span class="ex-opt-title">⏱ Descanso entre séries</span>
-          <p class="exec-opt-info">${(e.rest??90)}s</p></div>
         <div class="ex-opt-section"><span class="ex-opt-title">⇄ Trocar exercício</span>
-          <p class="muted">Quem troca o exercício e a sequência é o Ruan, para não bagunçar seu planejamento. Peça por aqui:</p>
           <button class="btn small primary" id="execAskSwap">Pedir troca ao treinador</button></div>
       </div>`}
     </div>
@@ -5378,7 +5362,7 @@ function viewExecucao(st,day){
     </div>`}
     <div class="exec-nav">
       <button class="btn" id="execPrev" ${idx===0?"disabled":""}>← Anterior</button>
-      <button class="btn" id="execNextEx" ${idx===total-1?"disabled":""}>Próximo →</button>
+      ${allDone&&idx<total-1?"":`<button class="btn" id="execNextEx" ${idx===total-1?"disabled":""}>Próximo →</button>`}
     </div>
   </div>`;
 }
@@ -6028,9 +6012,9 @@ function viewChat(){
       const unread=ms.filter(m=>m.sender==="student"&&!m.readAt).length;
       return `<button class="btn chat-conv ${s.id===st.id?"active":""}" data-chat-open="${esc(s.id)}">
         <span class="chat-conv-main"><strong>${esc(s.name)}</strong>
-        <small>${last?esc(String(last.body||"").slice(0,60)):"Sem mensagens"}</small></span>
+        ${s.id===st.id?"":`<small>${last?esc(String(last.body||"").slice(0,60)):"Sem mensagens"}</small>`}</span>
         ${unread?`<span class="chat-badge">${unread}</span>`:""}
-        ${last?`<small class="muted">${fmtChatTime(last.createdAt)}</small>`:""}</button>`;
+        ${last&&s.id!==st.id?`<small class="muted">${fmtChatTime(last.createdAt)}</small>`:""}</button>`;
     }).join("")}</div>`:"";
   return `<div class="card chat-card">
     ${whatsappGroupButtonHtml()}
@@ -6098,7 +6082,7 @@ function bodySeries(st){
 function evolutionSummaryHtml(st){
   const list=assessmentsOf(st);
   const last=list[list.length-1];
-  if(!last) return isTrainer()?"":`<div class="eval-summary"><p class="muted">Sua avaliação aparecerá aqui automaticamente após o Ruan registrar — e fica logo abaixo, em “Minha avaliação”.</p></div>`;
+  if(!last) return isTrainer()?"":`<div class="eval-summary"><p class="muted">Sua avaliação aparece aqui após o Ruan registrar.</p></div>`;
   const prev=list[list.length-2];
   const dFat=prev&&last.bodyFat!=null&&prev.bodyFat!=null?last.bodyFat-prev.bodyFat:null;
   return `<div class="eval-summary">
@@ -6107,9 +6091,7 @@ function evolutionSummaryHtml(st){
       <div class="kpi"><b>${last.leanMass!=null?fmt1(last.leanMass)+" kg":"-"}</b>massa magra</div>
       <div class="kpi"><b>${last.weight?fmt1(last.weight)+" kg":"-"}</b>peso · ${dataBR(last.date)}</div>
     </div>
-    ${isTrainer()?`<div class="student-shortcuts">
-      <button class="btn shortcut" data-goto="avaliacao" data-student="${esc(st.id)}"><span aria-hidden="true">📋</span>Avaliação</button>
-    </div>`:""}</div>`;
+    </div>`;
 }
 function bodyChartsHtml(st){
   const pts=bodySeries(st);
@@ -6293,14 +6275,14 @@ function exerciseWeekHtml(st,name,opt,timed){
   const prescribed=w.prescribedSets
     ? `<div class="kpi"><b>${w.prescribedSets} ${timed?"bloco(s)":"série(s)"}</b>prescrito na semana</div>`:"";
   if(timed) return `<div class="ex-week" data-ex-week="${esc(name)}">
-    <div class="ex-week-head"><strong>📅 Esta semana</strong><span class="muted">${esc(range.label)} · seg a dom</span></div>
+    <div class="ex-week-head"><strong>📅 Esta semana</strong><span class="muted">${esc(range.label)}</span></div>
     <div class="ex-week-grid">
       <div class="kpi"><b>${w.sets} bloco(s)</b>volume semanal</div>
       <div class="kpi"><b>⏱️ ${fmt1(w.minutes)} min</b>tempo na semana</div>
       ${prescribed}
     </div></div>`;
   return `<div class="ex-week" data-ex-week="${esc(name)}">
-    <div class="ex-week-head"><strong>📅 Esta semana</strong><span class="muted">${esc(range.label)} · seg a dom</span></div>
+    <div class="ex-week-head"><strong>📅 Esta semana</strong><span class="muted">${esc(range.label)}</span></div>
     <div class="ex-week-grid">
       <div class="kpi"><b>${w.sets} série(s) · ${w.reps} reps</b>volume semanal</div>
       <div class="kpi"><b>${fmt2(w.volumeLoad)} kg</b>volume load da semana</div>
@@ -6397,7 +6379,6 @@ function weeklyVolumeHtml(st){
       ${d.totalMinutes?`<div class="kpi"><b>⏱️ ${fmt1(d.totalMinutes)} min</b>tempo aeróbico na semana</div>`:""}
     </div>
     <h3>Por grupamento</h3>
-    <p class="muted">Volume load só desta semana (seg a dom) — a soma dos grupamentos é o total acima.</p>
     <canvas class="chart" id="chartGroup"></canvas>
     ${groupRows}
     <h3>Por exercício</h3>
@@ -6418,7 +6399,7 @@ function exerciseProgressHtml(st,ex,selOpt){
   const periodSel=`<label class="evo-period-sel"><span class="sr-only">Período do gráfico</span><select data-evo-period-sel aria-label="Período do gráfico">
     ${[["ultimos","Últimos treinos"],["30","Últimos 30 dias"],["90","Últimos 90 dias"],["tudo","Todos os treinos"]].map(([k,l])=>`<option value="${k}" ${evoPeriod===k?"selected":""}>${l}</option>`).join("")}
   </select></label>`;
-  const head=`<div class="evo-head"><div><h3 class="evo-metric-title">${cfg.title}</h3><p class="muted evo-para">Para ${esc(st.name)}</p></div>${periodSel}</div>`;
+  const head=`<div class="evo-head"><div><h3 class="evo-metric-title">${cfg.title}</h3></div>${periodSel}</div>`;
   const metricKeys=timed?["tempo"]:["volume","maximo","minimo"];
   const metricBtns=`<div class="evo-metric-btns" role="group" aria-label="Métrica do gráfico">${metricKeys.map(k=>`<button type="button" class="evo-metric-btn${evoMetric===k?" active":""}" data-evo-metric="${k}" aria-pressed="${evoMetric===k}">${EVO_METRICS[k].label}</button>`).join("")}</div>`;
   const weekHtml=exerciseWeekHtml(st,name,opt,timed);
@@ -6524,9 +6505,8 @@ function viewProgresso(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const sessions=DB.sessions.filter(s=>s.studentId===st.id);
   return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+photosCardHtml(st)+bodyChartsHtml(st)+`
-  <div class="grid"><div class="kpi"><b>${sessions.length}</b>treinos finalizados</div></div>
-  <details class="card section"><summary>Histórico</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado ainda.</p>'}</details>`
-  +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2><p class="muted">Anamnese e avaliações registradas pelo Ruan — tudo aqui na Evolução.</p></div>${viewAvaliacao({embedded:true})}</div>`:"");
+  <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado ainda.</p>'}</details>`
+  +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2></div>${viewAvaliacao({embedded:true})}</div>`:"");
 }
 function barChart(canvas, labels, values){
   if(!canvas) return;
@@ -6751,12 +6731,12 @@ function viewAvaliacao(opts){
   const list=assessmentsOf(st);
   const last=list[list.length-1];
   const histHtml=`<div class="card"><h2>Avaliações</h2>
-    ${last?`<div class="grid">
+    ${last&&!opts.embedded?`<div class="grid">
       <div class="kpi"><b>${last.bodyFat!=null?fmt1(last.bodyFat)+"%":"-"}</b>% de gordura</div>
       <div class="kpi"><b>${last.leanMass!=null?fmt1(last.leanMass)+" kg":"-"}</b>massa magra</div>
       <div class="kpi"><b>${last.weight?fmt1(last.weight)+" kg":"-"}</b>peso · ${dataBR(last.date)}</div></div>
     ${list.filter(x=>x.bodyFat!=null).length>1?'<canvas class="chart" id="chartFat"></canvas><p class="muted">Evolução do % de gordura</p>':""}`
-    :'<p class="muted">Nenhuma avaliação ainda.</p>'}
+    :last?"":'<p class="muted">Nenhuma avaliação ainda.</p>'}
     ${list.slice().reverse().map((x,i,arr)=>{
       const prev=arr[i+1];
       const dFat=prev&&x.bodyFat!=null&&prev.bodyFat!=null?x.bodyFat-prev.bodyFat:null;
@@ -6978,7 +6958,7 @@ function viewAcomp(){
     </div>
     <button class="btn primary" id="saveCheckin">Salvar check-in</button>
     ${ckHoje.syncState==="erro"?`<p class="sync-warn">⚠️ Check-in de hoje só neste aparelho: ${esc(ckHoje.syncError||"será reenviado ao reabrir o app.")}</p>`:""}
-    <table>${(DB.checkins||[]).filter(c=>c.studentId===st.id).slice(-6).reverse().map(c=>`<tr><td>${dataBR2(c.date)}</td><td>${c.energy?esc(energyLabel(c.energy)):"-"}</td><td>dor muscular ${esc(c.pain??"-")}/5</td><td>dor articular ${c.joint??"-"}/5</td><td>sono ${c.sleep??"-"}/5</td><td>${c.syncState==="erro"?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`).join("")}</table>
+    <table><tr><th>Data</th><th>Estado</th><th>Dor muscular</th><th>Dor articular</th><th>Sono</th><th></th></tr>${(DB.checkins||[]).filter(c=>c.studentId===st.id).slice(-6).reverse().map(c=>`<tr><td>${dataBR2(c.date)}</td><td>${c.energy?esc(energyLabel(c.energy)):"-"}</td><td>${esc(c.pain??"-")}/5</td><td>${c.joint??"-"}/5</td><td>${c.sleep??"-"}/5</td><td>${c.syncState==="erro"?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`).join("")}</table>
   </details>
   <details class="card section"><summary>Ciclo, cardio e hábitos</summary>
     <label>Primeiro dia da última menstruação<input id="cycleStart" type="date" value="${esc(st.cycleStart)}"></label>
@@ -6991,7 +6971,7 @@ function viewAcomp(){
     </div>
     <button class="btn primary" id="saveHabits">Salvar hoje</button>
     ${habHoje.syncState==="erro"||st.cycleSyncState==="erro"?`<p class="sync-warn">⚠️ Hábitos/ciclo de hoje só neste aparelho: ${esc(habHoje.syncError||st.cycleSyncError||"será reenviado ao reabrir o app.")}</p>`:""}
-    <table>${(DB.habits||[]).filter(h=>h.studentId===st.id).slice(-7).reverse().map(h=>`<tr><td>${dataBR2(h.date)}</td><td>cardio ${h.cardio??"-"} min</td><td>${h.steps??"-"} passos</td><td>água ${h.water??"-"}</td><td>sono ${h.sleepH??"-"}h</td></tr>`).join("")}</table>
+    <table><tr><th>Data</th><th>Cardio</th><th>Passos</th><th>Água</th><th>Sono</th></tr>${(DB.habits||[]).filter(h=>h.studentId===st.id).slice(-7).reverse().map(h=>`<tr><td>${dataBR2(h.date)}</td><td>${h.cardio??"-"} min</td><td>${h.steps??"-"}</td><td>${h.water??"-"}</td><td>${h.sleepH??"-"}h</td></tr>`).join("")}</table>
   </details>
   ${photosCardHtml(st)}`;
 }
