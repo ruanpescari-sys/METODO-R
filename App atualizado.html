@@ -453,6 +453,16 @@ body.pdf-open{overflow:hidden}
 .lib-upload-bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin:12px 0 8px}
 .lib-upload-bar span{display:block;height:100%;width:40%;border-radius:99px;background:var(--gold);animation:libUploadSlide 1.1s ease-in-out infinite alternate}
 @keyframes libUploadSlide{from{margin-left:0}to{margin-left:60%}}
+
+/* + / excluir série sem abrir edição (card, planejamento e execução) */
+.sets-control{display:flex;align-items:center;gap:8px;margin:6px 0 10px}
+.sets-control-label{color:var(--muted);font-size:.92rem}
+.sets-control-label strong{color:var(--gold)}
+.sets-btn{min-width:44px;min-height:40px;padding:6px 12px;font-size:1.15rem;font-weight:900;line-height:1}
+.sets-add{background:var(--gold);color:var(--navy);border-color:var(--gold)}
+.sets-del{font-size:1rem}
+.sets-btn:disabled{opacity:.35}
+.exec-card .sets-control{justify-content:center;margin:10px 0 4px}
 </style>
 </head>
 <body>
@@ -616,7 +626,7 @@ try {
 function seed(){
   const divs = divisionTemplates();
   const student = makeStudent("Aluna exemplo", divs[8]);
-  return {divisions:divs, students:[student], logs:[], checkins:[], photos:[], habits:[], comments:[], sessions:[], messages:[], assessments:[], videoLibrary:[], settings:{whatsappGroupUrl:"",whatsappGroupDisabled:false}};
+  return {divisions:divs, students:[student], logs:[], checkins:[], photos:[], habits:[], comments:[], sessions:[], messages:[], assessments:[], videoLibrary:[], extraSets:{}, settings:{whatsappGroupUrl:"",whatsappGroupDisabled:false}};
 }
 function makeStudent(name, division){
   const days = division ? JSON.parse(JSON.stringify(division.days)) : [];
@@ -626,7 +636,7 @@ function makeStudent(name, division){
     plan:"", dueDate:"", goal:"", restrictions:"", cycleStart:"", anamnesis:{}, billing:{block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]}};
 }
 function load(){
-  try{ const raw = localStorage.getItem("metodoRextermo"); if(raw){ const db=JSON.parse(raw); db.messages=db.messages||[]; db.assessments=db.assessments||[]; db.photos=db.photos||[]; db.videoLibrary=db.videoLibrary||[]; db.settings=Object.assign({whatsappGroupUrl:"",whatsappGroupDisabled:false},db.settings||{}); (db.students||[]).forEach(x=>{x.anamnesis=x.anamnesis||{}; x.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},x.billing||{});}); importLibraryFromStudents(db); return db; } }catch(e){}
+  try{ const raw = localStorage.getItem("metodoRextermo"); if(raw){ const db=JSON.parse(raw); db.messages=db.messages||[]; db.assessments=db.assessments||[]; db.photos=db.photos||[]; db.videoLibrary=db.videoLibrary||[]; db.extraSets=db.extraSets||{}; db.settings=Object.assign({whatsappGroupUrl:"",whatsappGroupDisabled:false},db.settings||{}); (db.students||[]).forEach(x=>{x.anamnesis=x.anamnesis||{}; x.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},x.billing||{});}); importLibraryFromStudents(db); return db; } }catch(e){}
   const s = seed(); localStorage.setItem("metodoRextermo", JSON.stringify(s)); return s;
 }
 function save(){ localStorage.setItem("metodoRextermo", JSON.stringify(DB)); }
@@ -2431,6 +2441,69 @@ function exerciseOptionsButton(e){
   if(!isTrainer()) return "";
   return `<button class="btn small ex-options-btn" data-ex-options aria-expanded="false" aria-label="Opções de ${esc(e.name)}: sequência, descanso, substituir e copiar treino" title="Sequência, descanso, substituir e copiar treino">⋮</button>`;
 }
+/* ---------- + / excluir série sem abrir edição ----------
+   Treinador: + e 🗑️ mudam as séries prescritas e sincronizam.
+   Aluno: + adiciona uma série extra só para hoje (neste aparelho) para
+   registrar, sem mudar a prescrição do treinador; 🗑️ tira a extra.
+   Série já registrada hoje nunca é apagada por aqui. */
+function extraSetsKey(st,e){ return st.id+":"+e.id+":"+todayISO(); }
+function extraSetsToday(st,e){ DB.extraSets=DB.extraSets||{}; return Math.max(0,+DB.extraSets[extraSetsKey(st,e)]||0); }
+function highestRegisteredSetToday(st,e){
+  const idx=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()).map(l=>+l.setIndex||0);
+  return idx.length?Math.max(...idx)+1:0;
+}
+function displayedSets(st,e){
+  return Math.max(1,(+e.sets||1)+extraSetsToday(st,e),highestRegisteredSetToday(st,e));
+}
+function alterarSeriesPrescritas(st,e,delta){
+  if(!isTrainer()) return false;
+  const atual=Math.max(1,+e.sets||1), novo=atual+delta;
+  if(novo<1){ toast("Mínimo de 1 série neste exercício."); return false; }
+  if(delta<0 && novo<highestRegisteredSetToday(st,e)){
+    toast("Não tirei: a última série já foi registrada hoje. Desfaça o registro antes de excluir a série.");
+    return false;
+  }
+  e.sets=novo; save(); render();
+  syncSoon(st,(delta>0?"➕ ":"🗑️ ")+e.name+": "+novo+" série(s) ✓");
+  return true;
+}
+function alterarSerieExtraHoje(st,e,delta){
+  DB.extraSets=DB.extraSets||{};
+  const chave=extraSetsKey(st,e), atual=extraSetsToday(st,e), novo=atual+delta;
+  if(novo<0){ toast("Nenhuma série extra para excluir hoje."); return false; }
+  if(delta<0){
+    const ultimoIndice=(+e.sets||1)+atual-1;
+    if(DB.logs.some(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()&&l.setIndex===ultimoIndice)){
+      toast("Não tirei: essa série extra já foi registrada hoje.");
+      return false;
+    }
+  }
+  if(novo===0) delete DB.extraSets[chave]; else DB.extraSets[chave]=novo;
+  save(); render();
+  toast(delta>0?"➕ Série extra adicionada só para hoje.":"🗑️ Série extra de hoje removida.");
+  return true;
+}
+function setsControlHtml(st,e){
+  if(isTrainer()){
+    const n=Math.max(1,+e.sets||1);
+    return `<div class="sets-control" aria-label="Séries de ${esc(e.name)}">
+      <span class="sets-control-label">Séries: <strong>${n}</strong></span>
+      <button class="btn small sets-btn sets-add" data-sets-delta="1" aria-label="Adicionar uma série em ${esc(e.name)}" title="Adicionar uma série">+</button>
+      <button class="btn small sets-btn sets-del" data-sets-delta="-1" ${n<=1?"disabled":""} aria-label="Excluir uma série de ${esc(e.name)}" title="Excluir uma série">🗑️</button>
+    </div>`;
+  }
+  const extra=extraSetsToday(st,e), total=displayedSets(st,e);
+  return `<div class="sets-control" aria-label="Séries de hoje em ${esc(e.name)}">
+    <span class="sets-control-label">Séries de hoje: <strong>${total}</strong>${extra?" ("+extra+" extra)":""}</span>
+    <button class="btn small sets-btn sets-add" data-extra-sets-delta="1" aria-label="Adicionar uma série extra hoje em ${esc(e.name)}" title="Adicionar uma série extra só para hoje">+</button>
+    <button class="btn small sets-btn sets-del" data-extra-sets-delta="-1" ${extra<=0?"disabled":""} aria-label="Excluir a série extra de hoje em ${esc(e.name)}" title="Excluir a série extra de hoje">🗑️</button>
+  </div>`;
+}
+function bindSetsControls(root,st,e){
+  if(!root) return;
+  root.querySelectorAll("[data-sets-delta]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();alterarSeriesPrescritas(st,e,+b.dataset.setsDelta);});
+  root.querySelectorAll("[data-extra-sets-delta]").forEach(b=>b.onclick=ev=>{ev.stopPropagation();alterarSerieExtraHoje(st,e,+b.dataset.extraSetsDelta);});
+}
 /* ---------- Copiar treino (painel ⋮, só treinador, estilo PersonalGO) ----------
    Duplicar o treino atual neste aluno, copiar este treino para outro aluno
    ou trazer um treino de outro aluno para cá (novo dia ou substituindo o
@@ -2870,6 +2943,7 @@ function planExerciseRow(st,day,e,i){
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small evo-open-btn" data-evo-ex="${esc(e.name)}" aria-label="Evolução de ${esc(e.name)}" title="Ver gráficos de evolução deste exercício">📈</button><button class="btn small exec-open-btn" data-exec-ex="${i}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${esc(e.group)} · ${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s</p>
+    ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
     ${videoLinkRow(e)}
     <details class="more"><summary>Mais opções</summary><div class="row">
@@ -2928,10 +3002,11 @@ function exerciseCard(st,day,e,i){
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small evo-open-btn" data-evo-ex="${esc(e.name)}" aria-label="Evolução de ${esc(e.name)}" title="Ver gráficos de evolução deste exercício">📈</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s${last?` · última: ${last.load} kg × ${last.reps}`:""}${vl?` · volume load hoje: <strong>${vl} kg</strong>`:""}</p>
+    ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
     ${videoLinkRow(e)}
     ${e.video && !isDirectVideo(e.video)?`<details class="more video-details"><summary>▶️ Assistir execução</summary>${videoEmbed(e.video)}</details>`:""}
-    ${Array.from({length:e.sets},(_,si)=>{
+    ${Array.from({length:displayedSets(st,e)},(_,si)=>{
       const log=todayLogs.find(l=>l.setIndex===si)||{};
       const done=!!todayLogs.find(l=>l.setIndex===si);
       return `<div class="setrow ${done?"done":""}"><span>Série ${si+1}</span>
@@ -2941,7 +3016,7 @@ function exerciseCard(st,day,e,i){
     }).join("")}
     <details class="more"><summary>💬 Comentar${comments.length?" ("+comments.length+")":""}${isTrainer()?" · mais opções":""}</summary>
       <div class="row">
-        <input placeholder="Comentário / link do seu vídeo de execução" data-comment>
+        <input placeholder="Escreva um comentário" data-comment>
         <button class="btn small" data-send-comment>Enviar</button>
       </div>
       ${comments.map(c=>`<p class="muted">💬 ${esc(c.author)}: ${esc(c.text)}</p>`).join("")}
@@ -2971,7 +3046,7 @@ function viewExecucao(st,day){
   const todayLogs=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO())
     .sort((a,b)=>a.setIndex-b.setIndex);
   const logBySi={}; todayLogs.forEach(l=>logBySi[l.setIndex]=l);
-  const nSets=Math.max(e.sets, todayLogs.length);
+  const nSets=displayedSets(st,e);
   const activeSi=Array.from({length:nSets},(_,si)=>si).find(si=>!logBySi[si]);
   const allDone=activeSi===undefined;
   const comments=DB.comments.filter(c=>c.studentId===st.id&&c.exerciseId===e.id);
@@ -3008,6 +3083,7 @@ function viewExecucao(st,day){
     </div>
     ${tab==="series"?`
     <div class="exec-sets">${rows}</div>
+    ${setsControlHtml(st,e)}
     <button class="btn ghost exec-rest-chip" id="execRest">⏱ Descanso entre séries: ${e.rest||90}s</button>
     <div class="exec-register-row">
       ${allDone
@@ -3039,7 +3115,7 @@ function viewExecucao(st,day){
     </div>
     `:`<div class="exec-comments">
       ${comments.map(c=>`<p class="exec-comment">💬 <strong>${esc(c.author)}:</strong> ${esc(c.text)}</p>`).join("")||'<p class="muted">Nenhum comentário ainda neste exercício.</p>'}
-      <div class="row"><input placeholder="Comentário / link do seu vídeo de execução" data-exec-comment value="${esc(execCommentPrefill)}">
+      <div class="row"><input placeholder="Escreva um comentário" data-exec-comment value="${esc(execCommentPrefill)}">
       <button class="btn small" data-exec-send-comment>Enviar</button></div>
     </div>`}
     <div class="exec-nav">
@@ -3057,6 +3133,7 @@ function bindExecucao(st,day){
   const nextEx=$("#execNextEx"); if(nextEx) nextEx.onclick=()=>{execState.idx++;execState.tab="series";render();window.scrollTo(0,0);};
   const next=$("#execNext"); if(next) next.onclick=()=>{execState.idx++;execState.tab="series";render();window.scrollTo(0,0);};
   const rest=$("#execRest"); if(rest) rest.onclick=()=>startTimer(e.rest||90);
+  bindSetsControls(document.querySelector(".exec-card"),st,e);
   const vid=document.querySelector("[data-exec-video]");
   if(vid) vid.onclick=()=>{ vid.outerHTML=`<iframe class="video exec-video-el" src="https://www.youtube.com/embed/${vid.dataset.execVideo}?autoplay=1" allowfullscreen allow="autoplay"></iframe>`; };
   document.querySelectorAll("[data-exec-menu]").forEach(btn=>btn.onclick=()=>{
@@ -3078,7 +3155,7 @@ function bindExecucao(st,day){
     const todayLogs=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
     const logBySi={}; todayLogs.forEach(l=>logBySi[l.setIndex]=l);
     let si=null;
-    for(let i=0;i<Math.max(e.sets,todayLogs.length);i++){
+    for(let i=0;i<displayedSets(st,e);i++){
       const reps=parseInt(get("reps",i))||0;
       if(reps && (!logBySi[i] || logBySi[i].reps!==reps || (logBySi[i].load||0)!==(parseFloat(get("load",i))||0))){ si=i; break; }
     }
@@ -3300,6 +3377,7 @@ function bindTreino(){
   document.querySelectorAll(".ex").forEach(card=>{
     const cardDay=st.days.find(d=>d.id===card.dataset.dayId)||day; if(!cardDay) return;
     const e=cardDay.exercises.find(x=>x.id===card.dataset.ex); if(!e) return;
+    bindSetsControls(card,st,e);
     card.querySelectorAll("[data-save-set]").forEach(btn=>btn.onclick=()=>{
       const si=+btn.dataset.saveSet;
       const get=f=>card.querySelector(`[data-f="${f}"][data-si="${si}"]`).value;
