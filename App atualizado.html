@@ -612,6 +612,22 @@ table{display:block;overflow-x:auto;max-width:100%}
 .evo-point.selected .evo-value{fill:#f2f5fa}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
+/* Volume da semana: por grupamento e por exercício */
+.weekly-volume h3{margin:18px 0 8px}
+.weekly-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0 4px}
+.weekly-kpis .kpi{padding:11px 10px}.weekly-kpis .kpi b{font-size:1.25rem}
+.weekly-row,.weekly-ex-row{padding:10px 0;border-top:1px solid var(--line)}
+.weekly-row-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.weekly-row-head>span:last-child{font-weight:800;color:var(--gold);text-align:right}
+.weekly-bar{position:relative;height:12px;margin-top:8px;border-radius:999px;background:#0d1d33;border:1px solid var(--line);overflow:hidden}
+.weekly-bar-prescribed{position:absolute;inset:0 auto 0 0;background:rgba(169,184,204,.35);border-radius:999px}
+.weekly-bar-realized{position:absolute;inset:0 auto 0 0;background:var(--gold);border-radius:999px;min-width:0}
+.weekly-bar-ex{height:8px}
+.weekly-row-sub{margin:6px 0 0;font-size:.88rem}
+.ex-week{margin:10px 0 12px;padding:12px;border:1px solid rgba(212,175,55,.55);border-radius:14px;background:rgba(212,175,55,.08)}
+.ex-week-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.ex-week-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.ex-week-grid .kpi{padding:10px}.ex-week-grid .kpi b{font-size:1.15rem}
 </style>
 </head>
 <body>
@@ -5365,11 +5381,11 @@ async function editarExercicioPrompt(st,e){
 function bindExecucao(st,day){
   const idx=execState.idx, e=day.exercises[idx]; if(!e) return;
   const back=$("#execBack"); if(back) back.onclick=()=>{execState=null;render();window.scrollTo(0,0);};
-  document.querySelectorAll("[data-exec-goto]").forEach(b=>b.onclick=()=>{execState.idx=+b.dataset.execGoto;evoSelectedDate=null;render();window.scrollTo(0,0);});
+  document.querySelectorAll("[data-exec-goto]").forEach(b=>b.onclick=()=>{execState.idx=+b.dataset.execGoto;evoSelectedDate=null;if(execState.tab==="progresso"){const nx=day.exercises[execState.idx];evoMetric=nx&&isTimed(nx)?"tempo":"volume";}render();window.scrollTo(0,0);});
   document.querySelectorAll("[data-exec-tab]").forEach(b=>b.onclick=()=>{
     execState.tab=b.dataset.execTab;
     if(execState.tab==="comentarios") markExerciseCommentsRead(st,e);
-    if(execState.tab==="progresso"){ progressoExercicio=e.name; evoSelectedDate=null; }
+    if(execState.tab==="progresso"){ progressoExercicio=e.name; evoSelectedDate=null; evoMetric=isTimed(e)?"tempo":"volume"; }
     render();
   });
   bindExerciseProgress(st);
@@ -6091,20 +6107,21 @@ function bodyChartsHtml(st){
 
 /* Evolução por exercício — leitura limpa estilo PersonalGO:
    um gráfico grande, métrica alternável, toque no ponto mostra o treino. */
-const exKey=name=>normExName(name);
+const exKey=name=>normExName(name).replace(/[^a-z0-9]/g,""); // "Vsquat" casa com registro antigo "V Squat"
 function exerciseOptionsFor(st){
   const map=new Map();
-  const add=(name,group,duration)=>{
+  const add=(name,group,duration,id)=>{
     const k=exKey(name); if(!k) return;
-    if(!map.has(k)) map.set(k,{name:String(name).trim(),group:group||"",logs:0,last:"",duration:0,timed:false});
+    if(!map.has(k)) map.set(k,{name:String(name).trim(),group:group||"",logs:0,last:"",duration:0,timed:false,ids:[]});
     const o=map.get(k);
+    if(id && !o.ids.includes(id)) o.ids.push(id);
     if(group && !o.group) o.group=group;
     if(+duration>0){ o.duration=Math.round(+duration); o.timed=true; }
     if(o.group==="Aeróbico") o.timed=true;
   };
-  (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>add(e.name,e.group,durationOf(e))));
+  (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>add(e.name,e.group,durationOf(e),e.id)));
   DB.logs.filter(l=>l.studentId===st.id).forEach(l=>{
-    add(l.exerciseName,l.group,l.duration);
+    add(l.exerciseName,l.group,l.duration,l.exerciseId);
     const o=map.get(exKey(l.exerciseName)); o.logs++; if(l.date>o.last) o.last=l.date;
   });
   return [...map.values()].sort((a,b)=>(b.logs-a.logs)||a.name.localeCompare(b.name,"pt-BR"));
@@ -6112,7 +6129,7 @@ function exerciseOptionsFor(st){
 function exerciseSeries(st,name,opt){
   const byDate={};
   const fallbackDuration=(opt&&opt.duration)||0;
-  DB.logs.filter(l=>l.studentId===st.id && exKey(l.exerciseName)===exKey(name)).forEach(l=>{
+  DB.logs.filter(l=>l.studentId===st.id && (exKey(l.exerciseName)===exKey(name) || (opt&&opt.ids&&l.exerciseId&&opt.ids.includes(l.exerciseId)))).forEach(l=>{
     const d=byDate[l.date]||(byDate[l.date]={date:l.date,sets:0,reps:0,volume:0,maxLoad:0,minLoad:0,avgLoad:0,loadSets:0,bestReps:0,minutes:0});
     const load=+l.load||0, reps=+l.reps||0;
     d.sets++; d.reps+=reps; d.volume+=load*reps;
@@ -6135,7 +6152,6 @@ const fmt2=v=>(+v||0).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFra
 const EVO_METRICS={
   volume:{label:"Volume",title:"Volume",unit:" kg",value:d=>d.volume,fmt:v=>fmt2(v)+" kg",point:v=>fmt2(v)},
   maximo:{label:"Peso máximo",title:"Peso máximo",unit:" kg",value:d=>d.maxLoad,fmt:v=>fmt2(v)+" kg",point:v=>fmt2(v)},
-  medio:{label:"Peso médio",title:"Peso médio",unit:" kg",value:d=>d.avgLoad,fmt:v=>fmt2(v)+" kg",point:v=>fmt2(v)},
   minimo:{label:"Peso mínimo",title:"Peso mínimo",unit:" kg",value:d=>d.minLoad,fmt:v=>fmt2(v)+" kg",point:v=>fmt2(v)},
   tempo:{label:"⏱️ Tempo",title:"Tempo",unit:" min",value:d=>d.minutes,fmt:v=>fmt2(v)+" min",point:v=>fmt2(v)}
 };
@@ -6152,7 +6168,7 @@ function evoFiltered(serie){
 function evoDetailText(d,timed){
   if(!d) return "";
   if(timed) return `${dataBR(d.date)} · ⏱️ ${fmt1(d.minutes)} min · ${d.sets} bloco(s) concluído(s)`;
-  return `${dataBR(d.date)} · volume ${fmt2(d.volume)} kg · peso máximo ${fmt2(d.maxLoad)} kg · médio ${fmt2(d.avgLoad)} kg · mínimo ${fmt2(d.minLoad)} kg · ${d.sets} série(s) · ${d.reps} reps`;
+  return `${dataBR(d.date)} · volume ${fmt2(d.volume)} kg · peso máximo ${fmt2(d.maxLoad)} kg · mínimo ${fmt2(d.minLoad)} kg · ${d.sets} série(s) · ${d.reps} reps`;
 }
 const MESES_CURTOS=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 function dataCurta(iso){ const p=String(iso||"").split("-"); return p.length===3?String(+p[2]).padStart(2,"0")+" "+(MESES_CURTOS[+p[1]-1]||""):String(iso||""); }
@@ -6198,25 +6214,189 @@ function evoChartSvg(serie,metric,timed){
 }
 /* Gráfico de progresso de UM exercício — mesmo componente na aba
    Progresso da execução e na Evolução por exercício. */
+
+/* Volume da semana (seg–dom) por exercício e por grupamento.
+   Realizado vem dos registros reais; prescrito vem da programação
+   da semana (quantas vezes o dia entra × séries do exercício). */
+function isoAddDays(iso,n){
+  const d=new Date(iso+"T12:00"); d.setDate(d.getDate()+n);
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function currentWeekRange(){
+  const start=weekKey(todayISO());
+  return {start, end:isoAddDays(start,6),
+    label:dataCurta(start)+" a "+dataCurta(isoAddDays(start,6))};
+}
+function exercisePrescribedWeekSets(st,name,opt){
+  const ids=(opt&&opt.ids)||[];
+  const week=normalizeWeek(st.week);
+  let total=0;
+  week.forEach(entry=>{
+    if(!entry || typeof entry!=="string") return;
+    const day=(st.days||[]).find(d=>d.id===entry);
+    if(!day) return;
+    (day.exercises||[]).forEach(e=>{
+      if(exKey(e.name)===exKey(name) || (e.id && ids.includes(e.id)))
+        total+=Math.max(0,Math.round(+e.sets||0));
+    });
+  });
+  return total;
+}
+function exerciseWeekStats(st,name,opt){
+  const ids=(opt&&opt.ids)||[];
+  const fallbackDuration=(opt&&opt.duration)||0;
+  const wk=weekKey(todayISO());
+  const out={sets:0,reps:0,volumeLoad:0,minutes:0,sessions:0,
+    prescribedSets:exercisePrescribedWeekSets(st,name,opt)};
+  const dates=new Set();
+  (DB.logs||[]).filter(l=>l.studentId===st.id && validISODate(l.date) && weekKey(l.date)===wk &&
+    (exKey(l.exerciseName)===exKey(name) || (l.exerciseId && ids.includes(l.exerciseId)))).forEach(l=>{
+      const load=+l.load||0, reps=+l.reps||0;
+      out.sets++; out.reps+=reps; out.volumeLoad+=load*reps;
+      out.minutes+=((+l.duration||fallbackDuration)||0)/60;
+      dates.add(l.date);
+    });
+  out.sessions=dates.size;
+  return out;
+}
+function exerciseWeekHtml(st,name,opt,timed){
+  const w=exerciseWeekStats(st,name,opt);
+  const range=currentWeekRange();
+  const prescribed=w.prescribedSets
+    ? `<div class="kpi"><b>${w.prescribedSets} ${timed?"bloco(s)":"série(s)"}</b>prescrito na semana</div>`:"";
+  if(timed) return `<div class="ex-week" data-ex-week="${esc(name)}">
+    <div class="ex-week-head"><strong>📅 Esta semana</strong><span class="muted">${esc(range.label)} · seg a dom</span></div>
+    <div class="ex-week-grid">
+      <div class="kpi"><b>${w.sets} bloco(s)</b>volume semanal</div>
+      <div class="kpi"><b>⏱️ ${fmt1(w.minutes)} min</b>tempo na semana</div>
+      ${prescribed}
+    </div></div>`;
+  return `<div class="ex-week" data-ex-week="${esc(name)}">
+    <div class="ex-week-head"><strong>📅 Esta semana</strong><span class="muted">${esc(range.label)} · seg a dom</span></div>
+    <div class="ex-week-grid">
+      <div class="kpi"><b>${w.sets} série(s) · ${w.reps} reps</b>volume semanal</div>
+      <div class="kpi"><b>${fmt2(w.volumeLoad)} kg</b>volume load da semana</div>
+      ${prescribed}
+    </div></div>`;
+}
+function weeklyVolumeData(st){
+  const wk=weekKey(todayISO());
+  const groups=new Map(), exercises=new Map();
+  const groupOf=g=>String(g||"Outro").trim()||"Outro";
+  const ensureGroup=g=>{
+    g=groupOf(g);
+    if(!groups.has(g)) groups.set(g,{group:g,prescribedSets:0,sets:0,reps:0,volumeLoad:0,minutes:0});
+    return groups.get(g);
+  };
+  const ensureExercise=(name,group,timed)=>{
+    const k=exKey(name); if(!k) return null;
+    if(!exercises.has(k)) exercises.set(k,{name:String(name).trim(),group:groupOf(group),
+      timed:!!timed,prescribedSets:0,sets:0,reps:0,volumeLoad:0,minutes:0});
+    const o=exercises.get(k);
+    if(group && o.group==="Outro") o.group=groupOf(group);
+    if(timed) o.timed=true;
+    return o;
+  };
+  /* Prescrito: programação da semana × séries de cada exercício. */
+  normalizeWeek(st.week).forEach(entry=>{
+    if(!entry || typeof entry!=="string") return;
+    const day=(st.days||[]).find(d=>d.id===entry);
+    if(!day) return;
+    (day.exercises||[]).forEach(e=>{
+      const sets=Math.max(0,Math.round(+e.sets||0));
+      ensureGroup(e.group).prescribedSets+=sets;
+      const o=ensureExercise(e.name,e.group,isTimed(e)||e.group==="Aeróbico");
+      if(o) o.prescribedSets+=sets;
+    });
+  });
+  /* Realizado: registros reais de seg a dom desta semana. */
+  (DB.logs||[]).filter(l=>l.studentId===st.id && validISODate(l.date) && weekKey(l.date)===wk).forEach(l=>{
+    const load=+l.load||0, reps=+l.reps||0, minutes=((+l.duration)||0)/60;
+    const g=ensureGroup(l.group);
+    g.sets++; g.reps+=reps; g.volumeLoad+=load*reps; g.minutes+=minutes;
+    const o=ensureExercise(l.exerciseName,l.group,(+l.duration)>0||l.group==="Aeróbico");
+    if(o){ o.sets++; o.reps+=reps; o.volumeLoad+=load*reps; o.minutes+=minutes; }
+  });
+  const groupList=[...groups.values()].sort((a,b)=>
+    (b.volumeLoad-a.volumeLoad)||(b.sets-a.sets)||(b.prescribedSets-a.prescribedSets)||a.group.localeCompare(b.group,"pt-BR"));
+  const exerciseList=[...exercises.values()].sort((a,b)=>
+    (b.volumeLoad-a.volumeLoad)||(b.sets-a.sets)||(b.prescribedSets-a.prescribedSets)||a.name.localeCompare(b.name,"pt-BR"));
+  return {range:currentWeekRange(), groups:groupList, exercises:exerciseList,
+    totalSets:groupList.reduce((a,g)=>a+g.sets,0),
+    totalReps:groupList.reduce((a,g)=>a+g.reps,0),
+    totalPrescribedSets:groupList.reduce((a,g)=>a+g.prescribedSets,0),
+    totalVolumeLoad:groupList.reduce((a,g)=>a+g.volumeLoad,0),
+    totalMinutes:groupList.reduce((a,g)=>a+g.minutes,0)};
+}
+function weeklyVolumeHtml(st){
+  const d=weeklyVolumeData(st);
+  if(!d.groups.length) return `<div class="card weekly-volume" id="weeklyVolumeCard">
+    <h2>📊 Volume da semana</h2>
+    <p class="muted">${esc(d.range.label)} · seg a dom</p>
+    <div class="evo-empty">📊<p><strong>Ainda sem volume nesta semana.</strong><br>Monte a programação da semana e registre as séries — séries por grupamento, volume por exercício e volume load aparecem aqui.</p></div></div>`;
+  const maxGroupSets=Math.max(1,...d.groups.map(g=>Math.max(g.sets,g.prescribedSets)));
+  const maxExLoad=Math.max(1,...d.exercises.map(e=>e.volumeLoad));
+  const groupRows=d.groups.map(g=>{
+    const pctReal=Math.round(g.sets/maxGroupSets*100);
+    const pctPresc=Math.round(g.prescribedSets/maxGroupSets*100);
+    return `<div class="weekly-row" data-weekly-group="${esc(g.group)}">
+      <div class="weekly-row-head"><strong>${esc(g.group)}</strong>
+        <span>${g.sets}/${g.prescribedSets} série(s) · ${fmt2(g.volumeLoad)} kg</span></div>
+      <div class="weekly-bar" role="img" aria-label="${esc(g.group)}: ${g.sets} de ${g.prescribedSets} séries realizadas, volume load ${fmt2(g.volumeLoad)} kg">
+        <span class="weekly-bar-prescribed" style="width:${pctPresc}%"></span>
+        <span class="weekly-bar-realized" style="width:${pctReal}%"></span>
+      </div>
+      <p class="muted weekly-row-sub">${g.reps} reps realizadas${g.minutes?" · ⏱️ "+fmt1(g.minutes)+" min":""}</p>
+    </div>`;
+  }).join("");
+  const exerciseRows=d.exercises.map(e=>{
+    const pct=e.volumeLoad?Math.max(3,Math.round(e.volumeLoad/maxExLoad*100)):0;
+    const main=e.timed
+      ? `${e.sets}/${e.prescribedSets} bloco(s) · ⏱️ ${fmt1(e.minutes)} min`
+      : `${e.sets}/${e.prescribedSets} série(s) · ${e.reps} reps · ${fmt2(e.volumeLoad)} kg`;
+    return `<div class="weekly-ex-row" data-weekly-exercise="${esc(e.name)}">
+      <div class="weekly-row-head"><span><strong>${esc(e.name)}</strong> <span class="muted">· ${esc(e.group)}</span></span>
+        <span>${main}</span></div>
+      ${e.timed?"":`<div class="weekly-bar weekly-bar-ex" role="img" aria-label="Volume load de ${esc(e.name)}: ${fmt2(e.volumeLoad)} kg"><span class="weekly-bar-realized" style="width:${pct}%"></span></div>`}
+    </div>`;
+  }).join("");
+  return `<div class="card weekly-volume" id="weeklyVolumeCard">
+    <h2>📊 Volume da semana</h2>
+    <p class="muted">${esc(d.range.label)} · seg a dom · realizado / prescrito</p>
+    <div class="weekly-kpis">
+      <div class="kpi"><b>${fmt2(d.totalVolumeLoad)} kg</b>volume load da semana</div>
+      <div class="kpi"><b>${d.totalSets}/${d.totalPrescribedSets} série(s)</b>volume semanal · ${d.totalReps} reps</div>
+      ${d.totalMinutes?`<div class="kpi"><b>⏱️ ${fmt1(d.totalMinutes)} min</b>tempo aeróbico na semana</div>`:""}
+    </div>
+    <h3>Séries por grupamento</h3>
+    ${groupRows}
+    <h3>Por exercício</h3>
+    ${exerciseRows}
+    <details class="section"><summary>Volume load por semana (histórico)</summary>
+      <canvas class="chart" id="chartWeek"></canvas></details>
+  </div>`;
+}
+
 function exerciseProgressHtml(st,ex,selOpt){
   const name=typeof ex==="string"?ex:ex.name;
   const opt=selOpt||exerciseOptionsFor(st).find(o=>exKey(o.name)===exKey(name))||{name,timed:!!(ex&&isTimed(ex)),duration:ex?durationOf(ex):0};
   const timed=!!opt.timed;
   if(timed) evoMetric="tempo";
-  else if(evoMetric==="tempo"||!EVO_METRICS[evoMetric]) evoMetric="volume";
+  else if(evoMetric==="tempo"||evoMetric==="medio"||!EVO_METRICS[evoMetric]) evoMetric="volume";
   const serieAll=exerciseSeries(st,name,opt);
   const cfg=EVO_METRICS[evoMetric];
   const periodSel=`<label class="evo-period-sel"><span class="sr-only">Período do gráfico</span><select data-evo-period-sel aria-label="Período do gráfico">
     ${[["ultimos","Últimos treinos"],["30","Últimos 30 dias"],["90","Últimos 90 dias"],["tudo","Todos os treinos"]].map(([k,l])=>`<option value="${k}" ${evoPeriod===k?"selected":""}>${l}</option>`).join("")}
   </select></label>`;
   const head=`<div class="evo-head"><div><h3 class="evo-metric-title">${cfg.title}</h3><p class="muted evo-para">Para ${esc(st.name)}</p></div>${periodSel}</div>`;
-  const metricKeys=timed?["tempo"]:["volume","maximo","medio","minimo"];
+  const metricKeys=timed?["tempo"]:["volume","maximo","minimo"];
   const metricBtns=`<div class="evo-metric-btns" role="group" aria-label="Métrica do gráfico">${metricKeys.map(k=>`<button type="button" class="evo-metric-btn${evoMetric===k?" active":""}" data-evo-metric="${k}" aria-pressed="${evoMetric===k}">${EVO_METRICS[k].label}</button>`).join("")}</div>`;
-  if(!serieAll.length) return `<div class="evo-progress" data-evo-progress="${esc(name)}">${head}
+  const weekHtml=exerciseWeekHtml(st,name,opt,timed);
+  if(!serieAll.length) return `<div class="evo-progress" data-evo-progress="${esc(name)}">${head}${weekHtml}
     <div class="evo-empty">📈<p><strong>Ainda sem registros de ${esc(name)}.</strong><br>${timed?"Conclua o tempo no treino e o gráfico de minutos por sessão aparece aqui.":"Registre as séries no treino e o progresso de volume e pesos aparece aqui."}</p></div>${metricBtns}</div>`;
   const serie=evoFiltered(serieAll);
   const selected=serie.find(d=>d.date===evoSelectedDate)||serie[serie.length-1];
-  return `<div class="evo-progress" data-evo-progress="${esc(name)}">${head}
+  return `<div class="evo-progress" data-evo-progress="${esc(name)}">${head}${weekHtml}
     ${evoChartSvg(serie,evoMetric,timed)}
     <p class="evo-detail" data-evo-detail aria-live="polite">${esc(evoDetailText(selected,timed))}</p>
     ${serie.length<2?'<p class="muted">Primeiro registro feito ✓ — a partir do segundo treino, a linha mostra a evolução.</p>':""}
@@ -6263,7 +6443,7 @@ function exerciseEvolutionHtml(st){
   </select></label>`;
   if(!serieAll.length) return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>${select}${exerciseProgressHtml(st,sel.name,sel)}</div>`;
   const serie=evoFiltered(serieAll);
-  if(timed) evoMetric="tempo"; else if(evoMetric==="tempo") evoMetric="volume";
+  if(timed) evoMetric="tempo"; else if(evoMetric==="tempo"||evoMetric==="medio") evoMetric="volume";
   const cfg=EVO_METRICS[evoMetric];
   const record=serieAll.reduce((a,d)=>cfg.value(d)>cfg.value(a)?d:a,serieAll[0]);
   const firstVal=cfg.value(serie[0]), lastVal=cfg.value(serie[serie.length-1]);
@@ -6312,19 +6492,9 @@ function lineChart(canvas, labels, values){
 function weekKey(dateStr){ const d=new Date(dateStr+"T12:00"); const dow=(d.getDay()+6)%7; d.setDate(d.getDate()-dow); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function viewProgresso(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
-  const logs=DB.logs.filter(l=>l.studentId===st.id);
   const sessions=DB.sessions.filter(s=>s.studentId===st.id);
-  const thisWeek=weekKey(todayISO());
-  const vlWeek=logs.filter(l=>weekKey(l.date)===thisWeek).reduce((a,l)=>a+(+l.load||0)*(+l.reps||0),0);
-  const setsWeek=logs.filter(l=>weekKey(l.date)===thisWeek).length;
-  const byGroup={}; logs.forEach(l=>byGroup[l.group]=(byGroup[l.group]||0)+(+l.load||0)*(+l.reps||0));
-  return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+exerciseEvolutionHtml(st)+photosCardHtml(st)+bodyChartsHtml(st)+`<div class="grid">
-    <div class="kpi"><b>${sessions.length}</b>treinos</div>
-    <div class="kpi"><b>${setsWeek}</b>séries na semana</div>
-    <div class="kpi"><b>${vlWeek.toLocaleString("pt-BR")} kg</b>volume load da semana</div></div>
-  <div class="card"><h2>Volume load por semana</h2><canvas class="chart" id="chartWeek"></canvas></div>
-  <details class="card section"><summary>Por grupamento</summary><canvas class="chart" id="chartGroup"></canvas>
-  <table>${Object.entries(byGroup).sort((a,b)=>b[1]-a[1]).map(([g,v])=>`<tr><td>${esc(g)}</td><td><strong>${v.toLocaleString("pt-BR")} kg</strong></td></tr>`).join("")||'<tr><td class="muted">Registre séries para ver os gráficos.</td></tr>'}</table></details>
+  return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+photosCardHtml(st)+bodyChartsHtml(st)+`
+  <div class="grid"><div class="kpi"><b>${sessions.length}</b>treinos finalizados</div></div>
   <details class="card section"><summary>Histórico</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado ainda.</p>'}</details>`
   +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2><p class="muted">Anamnese e avaliações registradas pelo Ruan — tudo aqui na Evolução.</p></div>${viewAvaliacao({embedded:true})}</div>`:"");
 }
@@ -6910,8 +7080,6 @@ async function restaurarSessaoOuConvite(){
 }
 bootStarted=true;
 restaurarSessaoOuConvite();
-
-
 </script>
 <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
