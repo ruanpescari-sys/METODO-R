@@ -519,6 +519,22 @@ body.pdf-open{overflow:hidden}
 .exercise-comment{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
 .exercise-comment p{flex:1;margin:0}
 .comment-delete{flex:0 0 auto;min-height:36px;padding:6px 9px}
+
+/* Auditoria 2026-12-21: toque, overflow, foco, contraste */
+html,body{overflow-x:hidden}
+.btn.small{min-height:40px}
+#tabs .btn{min-height:44px}
+details.section>summary,details.more>summary{min-height:40px;display:flex;align-items:center}
+.exec-seg{min-height:28px;padding:11px 0;background-clip:content-box}
+table{display:block;overflow-x:auto;max-width:100%}
+.list-item,.ex-head{min-width:0;overflow-wrap:anywhere}
+.kpi b{overflow-wrap:anywhere}
+.whatsapp-group-btn{background:#147a3d!important;color:#fff!important}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.photo-gallery-btn:focus-within{outline:3px solid var(--gold);outline-offset:2px}
+.postural-stage{touch-action:pan-y}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
 </style>
 </head>
 <body>
@@ -561,8 +577,8 @@ body.pdf-open{overflow:hidden}
   </section>
 </main>
 
-<div id="notifPanel" class="notif-panel hidden" role="dialog" aria-label="Avisos"></div>
-<div id="timerBar" class="timer-overlay hidden" role="dialog" aria-label="Cronômetro de descanso">
+<div id="notifPanel" class="notif-panel hidden" role="dialog" aria-modal="true" aria-label="Avisos"></div>
+<div id="timerBar" class="timer-overlay hidden" role="dialog" aria-modal="true" aria-label="Cronômetro de descanso">
   <div class="timer-card">
     <div class="timer-label" id="timerLabel">⏱ Descanso</div>
     <div class="timer-big" id="timerText">0:00</div>
@@ -570,7 +586,7 @@ body.pdf-open{overflow:hidden}
     <div class="timer-actions"><button id="timerPlus" class="btn">+15s</button><button id="timerStop" class="btn primary">Pular</button></div>
   </div>
 </div>
-<div id="toast" class="toast hidden"></div>
+<div id="toast" role="status" aria-live="polite" class="toast hidden"></div>
 
 <script>
 // Cole aqui os dados do seu projeto Supabase (Settings → API).
@@ -587,6 +603,7 @@ window.METODO_R_CONFIG = {
   whatsappGroupUrl: "https://chat.whatsapp.com/FmzvDctqtqR26RibWSjPdd?s=cl&p=i&iam=2",
   vapidPublicKey: "" // push com app fechado: cole a chave pública VAPID (ver README)
 };
+
 </script>
 <script>
 /* Convite: aviso imediato, antes do CDN do Supabase e do app.
@@ -652,6 +669,12 @@ const CODE_ALPHABET="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const code6 = () => { const a=new Uint32Array(12); (window.crypto||{}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_,i)=>a[i]=Math.floor(Math.random()*4294967296)); return Array.from(a,v=>CODE_ALPHABET[v%31]).join(""); };
 function uniqueStudentCode(){ let c=code6(), guard=0; while(DB && DB.students && DB.students.some(x=>x.code===c) && guard++<50) c=code6(); return c; }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clampNum=(v,min,max,def)=>{ const n=+v; return Number.isFinite(n)?Math.min(max,Math.max(min,n)):def; };
+const safeHttpUrl=u=>{ u=String(u||"").trim(); if(!u) return ""; if(!/^https?:\/\//i.test(u)) u="https://"+u;
+  try{ const x=new URL(u); return (x.protocol==="http:"||x.protocol==="https:")&&x.hostname.includes(".")?x.href:""; }catch(e){ return ""; } };
+const validISODate=s=>{ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(s||""))) return false;
+  const [y,m,d]=String(s).split("-").map(Number), dt=new Date(y,m-1,d);
+  return dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d; };
 const todayISO = () => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }; // data LOCAL do aparelho
 const normExName = n => String(n||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
 const METHODS = ["Séries fixas","Pirâmide crescente","Pirâmide decrescente","Drop set","Rest-pause","Bi-set","Super série","Cluster"];
@@ -751,7 +774,15 @@ function initSupabase(){
         /* Evento de auth nunca derruba para o login nem troca um convite
            explícito de aluno pela sessão do treinador do mesmo aparelho. */
         if(authSession && authSession.user) trainerUser=authSession.user;
-        else if(event==="SIGNED_OUT" && (!session || session.role==="trainer")) trainerUser=null;
+        else if(event==="SIGNED_OUT" && (!session || session.role==="trainer")){
+          const wasTrainer=!!trainerUser; trainerUser=null;
+          if(wasTrainer && session && session.role==="trainer"){
+            session=null; sessionGeneration++;
+            showLoginMsg("Sua sessão de treinador expirou. Entre de novo para continuar salvando.","err");
+            const lv=$("#loginView"), av=$("#mainView");
+            if(lv) lv.classList.remove("hidden"); if(av) av.classList.add("hidden");
+          }
+        }
       });
     }
     if(session && session.role==="student"){
@@ -786,13 +817,21 @@ function normalizeDb(db){
   db.settings=Object.assign({whatsappGroupUrl:"",whatsappGroupDisabled:false,ownerId:"",studentCode:""},db.settings||{});
   db.students.forEach(x=>{
     x.days=Array.isArray(x.days)?x.days:[];
-    x.days.forEach(d=>{ d.exercises=Array.isArray(d.exercises)?d.exercises:[]; });
+    x.days.forEach(d=>{ d.exercises=Array.isArray(d.exercises)?d.exercises:[];
+      d.exercises.forEach(e=>{ e.sets=Math.round(clampNum(e.sets,1,20,3)); e.rest=Math.round(clampNum(e.rest,0,600,90));
+        e.video=safeHttpUrl(e.video); e.name=String(e.name||"Exercício").slice(0,120); }); });
     x.week=Array.isArray(x.week)?x.week.slice(0,7):[];
     while(x.week.length<7) x.week.push(null);
     x.anamnesis=x.anamnesis&&typeof x.anamnesis==="object"?x.anamnesis:{};
     x.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},x.billing||{});
     if(!Array.isArray(x.billing.history)) x.billing.history=[];
   });
+  ["checkins","habits","sessions"].forEach(k=>{ db[k]=db[k].filter(x=>x&&validISODate(x.date)); });
+  Object.keys(db.extraSets).forEach(k=>{ db.extraSets[k]=Math.round(clampNum(db.extraSets[k],0,17,0)); });
+  db.logs.forEach(l=>{ l.load=clampNum(l.load,0,2000,0); l.reps=Math.round(clampNum(l.reps,0,1000,0));
+    l.setIndex=Math.round(clampNum(l.setIndex,0,39,0)); });
+  db.videoLibrary.forEach(x=>{ x.name=String(x.name||""); x.video=safeHttpUrl(x.video); });
+  db.videoLibrary=db.videoLibrary.filter(x=>x.name&&x.video);
   importLibraryFromStudents(db);
   return db;
 }
@@ -829,7 +868,7 @@ function importLibraryFromStudents(db){
   const seen=new Set(db.videoLibrary.map(x=>normExName(x.name)));
   let added=0;
   (db.students||[]).forEach(st=>(st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
-    const url=String(e.video||"").trim(), k=normExName(e.name);
+    const url=safeHttpUrl(e.video), k=normExName(e.name);
     if(!url || !k || seen.has(k)) return;
     seen.add(k); added++;
     db.videoLibrary.push({id:uid(), name:String(e.name).trim(), group:e.group||"Outro", video:url, syncState:"pendente"});
@@ -877,7 +916,7 @@ async function syncLibraryEntry(entry){
 }
 async function upsertLibraryEntry(name, group, video, opts){
   opts=opts||{};
-  name=String(name||"").trim(); video=String(video||"").trim();
+  name=String(name||"").trim().slice(0,120); video=safeHttpUrl(video);
   if(!name || !video) return null;
   let entry=libraryEntryFor(name);
   const oldUrl=entry ? String(entry.video||"") : "";
@@ -952,6 +991,7 @@ function directVideoTag(url, cls){
   /* Se o arquivo não carregar (ex.: apagado do Storage), mostra aviso
      amigável em vez de tela preta muda. Vale na biblioteca, no card do
      exercício, no planejamento completo e no modo execução. */
+  url=safeHttpUrl(url); if(!url) return "";
   return `<span class="video-wrap"><video class="${cls||"video"}" src="${esc(url)}" controls playsinline webkit-playsinline preload="metadata" onerror="this.classList.add('video-broken');var m=this.nextElementSibling;if(m)m.classList.remove('hidden')"></video><span class="video-error hidden" role="alert">⚠️ Vídeo indisponível — peça ao treinador para reenviar.</span></span>`;
 }
 function fmtMB(bytes){ return (bytes/1048576).toFixed(1).replace(".",",")+" MB"; }
@@ -1109,7 +1149,7 @@ function editingInProgress(){
   if(document.querySelector("[data-ex-options-panel]:not(.hidden)")) return true;  // painel ⋮ do exercício
   const eo=$("#execOptsPanel"); if(eo && !eo.classList.contains("hidden")) return true;
   if(document.querySelector("[data-exec-menu-panel]:not(.hidden)")) return true;
-  if(document.querySelector("#dayMenuPanel:not(.hidden), .day-menu-panel:not(.hidden)")) return true;
+  if(document.querySelector("#dayMenuPanel:not(.hidden), .day-menu-panel:not(.hidden), #dayMenuSheet")) return true;
   if(document.querySelector("#pdfOverlay:not(.hidden), .pdf-overlay:not(.hidden)")) return true;
   return false;
 }
@@ -1124,7 +1164,7 @@ function renderBackground(){
 }
 const syncSoonTimers={};
 function syncSoon(st, msg){
-  if(!st || st.demo) return;
+  if(!st || st.demo || st.deleted) return;
   if(msg) toast(msg);
   clearTimeout(syncSoonTimers[st.id]);
   syncSoonTimers[st.id]=setTimeout(()=>{
@@ -1165,7 +1205,7 @@ async function ensureTrainer(){
 const syncStudentLocks={};
 async function syncStudent(st, opts){
   opts=opts||{};
-  if(st && st.demo) return false; // demonstracao nunca vai ao banco
+  if(st && (st.demo || st.deleted)) return false; // demonstração/excluído nunca vai ao banco
   if(st && syncStudentLocks[st.id]) return syncStudentLocks[st.id].then(()=>syncStudent(st,opts));
   const run=syncStudentInner(st,opts);
   if(st){ syncStudentLocks[st.id]=run; run.finally(()=>{ if(syncStudentLocks[st.id]===run) delete syncStudentLocks[st.id]; }); }
@@ -1228,9 +1268,9 @@ async function syncStudentInner(st, opts){
         }
         keepEx.add(e.remoteId);
       }
-      for(const re of (remoteEx||[])) if(!keepEx.has(re.id)){ const {error:dErr}=await sb.from("exercises").delete().eq("id", re.id); if(dErr) throw dErr; }
+      for(const re of (remoteEx||[])) if(!keepEx.has(re.id) && (st.knownExIds||[]).includes(re.id)){ const {error:dErr}=await sb.from("exercises").delete().eq("id", re.id); if(dErr) throw dErr; }
     }
-    for(const rd of (remoteDays||[])) if(!keepDays.has(rd.id)){ const {error:dErr}=await sb.from("workout_days").delete().eq("id", rd.id); if(dErr) throw dErr; }
+    for(const rd of (remoteDays||[])) if(!keepDays.has(rd.id) && (st.knownDayIds||[]).includes(rd.id)){ const {error:dErr}=await sb.from("workout_days").delete().eq("id", rd.id); if(dErr) throw dErr; }
     const weekRemote = (st.week||[]).map(id=>{ const d=st.days.find(x=>x.id===id); return d && isUuid(d.remoteId) ? d.remoteId : null; });
     while(weekRemote.length<7) weekRemote.push(null);
     const {data:wUpd,error:wErr} = await sb.from("students").update({week_schedule:weekRemote.slice(0,7)}).eq("id", st.remoteId).select("id");
@@ -1262,6 +1302,8 @@ async function syncStudentInner(st, opts){
         console.warn("billing", bErr);
       }
     }
+    st.knownDayIds=st.days.map(d=>d.remoteId).filter(isUuid);
+    st.knownExIds=st.days.flatMap(d=>d.exercises.map(e=>e.remoteId)).filter(isUuid);
     st.syncState=(st.anamnesisSyncError||st.billingSyncError)?"erro":"ok"; st.syncError=st.anamnesisSyncError||st.billingSyncError||""; st.syncedAt=new Date().toISOString(); if(st.syncState==="ok") st.syncedHash=studentFingerprint(st);
     save(); if(opts.render!==false) renderBackground();
     if(st.syncState!=="ok") return false;
@@ -1309,6 +1351,7 @@ function studentSaveState(st){
 }
 async function saveStudentToDb(st){
   if(!st) return false;
+  st.conflict=false; st.conflictWarned=false;
   if(st.syncState==="enviando"){ toast("⏳ "+st.name+" já está salvando no banco..."); return false; }
   if(studentSaveState(st)==="salvo" && !pendingCommentsOf(st).length){ toast("✅ "+st.name+" já está salvo no banco."); return true; }
   const pending=pendingAssessmentsOf(st);
@@ -1370,7 +1413,7 @@ function saveDbButton(s){
     erro:["⚠️","Salvar","is-error","não salvou — toque para salvar no banco"],
     pendente:["💾","Salvar","is-pending","toque para salvar no banco"]};
   const [icon,label,cls,desc]=map[state];
-  return `<button class="btn shortcut save-db ${cls}" data-save-db="${s.id}" ${state==="enviando"?"disabled":""} aria-label="Salvar ${esc(s.name)} no banco (${desc})" title="Salvar no banco"><span aria-hidden="true">${icon}</span>${label}</button>`;
+  return `<button class="btn shortcut save-db ${cls}" data-save-db="${esc(s.id)}" ${state==="enviando"?"disabled":""} aria-label="Salvar ${esc(s.name)} no banco (${desc})" title="Salvar no banco"><span aria-hidden="true">${icon}</span>${label}</button>`;
 }
 function bindSaveDbButtons(){
   document.querySelectorAll("[data-save-db]").forEach(b=>b.onclick=async ev=>{
@@ -1384,11 +1427,28 @@ async function syncPendingStudents(){
   if(!sb || !trainerUser) return;
   for(const st of DB.students){
     if(st.demo) continue;
+    if(st.conflict) continue; // outro aparelho salvou depois: só 💾 manual sobrescreve
     if(!isUuid(st.remoteId) || st.syncState==="erro" || studentSaveState(st)==="pendente") await syncStudent(st,{silent:true});
   }
   renderBackground();
 }
+async function fetchAllPaged(makeQuery){
+  const out=[]; let from=0;
+  while(true){ const {data,error}=await makeQuery().range(from,from+999);
+    if(error) return {data:null,error};
+    out.push(...(data||[]));
+    if(!data||data.length<1000) break;
+    from+=1000; if(from>20000) break;
+  }
+  return {data:out,error:null};
+}
+let loadRemoteRunning=false, sessionGeneration=0;
 async function loadRemoteStudents(){
+  if(loadRemoteRunning) return;
+  loadRemoteRunning=true;
+  try{ return await loadRemoteStudentsInner(); }finally{ loadRemoteRunning=false; }
+}
+async function loadRemoteStudentsInner(){
   if(!sb || !trainerUser) return;
   try{ await ensureTrainer(); }catch(e){ toast("⚠️ Não acessou o banco: "+traduzErroSync(e)); return; }
   try{
@@ -1403,23 +1463,27 @@ async function loadRemoteStudents(){
   const {data:students,error} = await sb.from("students").select("*").eq("trainer_id", trainerUser.id).order("created_at");
   if(error){ toast("⚠️ Não carregou alunos do banco: "+error.message); return; }
   DB.students=DB.students.filter(x=>!x.demo); // demonstracao nunca entra no banco
-  if(!students || !students.length){ await syncPendingStudents(); await retryPendingComments(); await retryPendingLogs(); return; }
+  if(!students || !students.length){
+    DB.students=DB.students.filter(x=>!isUuid(x.remoteId)); // excluído no banco some daqui também
+    if(!DB.students.some(x=>x.id===currentStudentId)) currentStudentId=DB.students[0]?DB.students[0].id:null;
+    save(); renderBackground();
+    await syncPendingStudents(); await retryPendingComments(); await retryPendingLogs(); return; }
   const ids = students.map(x=>x.id);
   const _res = await Promise.all([
-    sb.from("workout_days").select("*").in("student_id", ids).order("position"),
-    sb.from("set_logs").select("*").in("student_id", ids).order("log_date"),
-    sb.from("workout_sessions").select("*").in("student_id", ids).order("session_date"),
-    sb.from("checkins").select("*").in("student_id", ids).order("checkin_date"),
-    sb.from("daily_habits").select("*").in("student_id", ids).order("habit_date"),
-    sb.from("exercise_comments").select("*").in("student_id", ids).order("created_at"),
-    sb.from("messages").select("*").in("student_id", ids).order("created_at"),
-    sb.from("assessments").select("*").in("student_id", ids).order("assessed_at"),
-    sb.from("progress_photos").select("*").in("student_id", ids).order("photo_date"),
+    fetchAllPaged(()=>sb.from("workout_days").select("*").in("student_id", ids).order("position")),
+    fetchAllPaged(()=>sb.from("set_logs").select("*").in("student_id", ids).order("log_date")),
+    fetchAllPaged(()=>sb.from("workout_sessions").select("*").in("student_id", ids).order("session_date")),
+    fetchAllPaged(()=>sb.from("checkins").select("*").in("student_id", ids).order("checkin_date")),
+    fetchAllPaged(()=>sb.from("daily_habits").select("*").in("student_id", ids).order("habit_date")),
+    fetchAllPaged(()=>sb.from("exercise_comments").select("*").in("student_id", ids).order("created_at")),
+    fetchAllPaged(()=>sb.from("messages").select("*").in("student_id", ids).order("created_at")),
+    fetchAllPaged(()=>sb.from("assessments").select("*").in("student_id", ids).order("assessed_at")),
+    fetchAllPaged(()=>sb.from("progress_photos").select("*").in("student_id", ids).order("photo_date")),
   ]);
   if(_res.some(r=>r && r.error)){ console.warn("loadRemoteStudents parcial", _res.map(r=>r&&r.error)); toast("⚠️ Não carregou tudo do banco agora; mantive os dados deste aparelho. Toque em Atualizar ou aguarde."); return; }
   const [{data:days},{data:logs},{data:sessions},{data:checkins},{data:habits},{data:comments},{data:chatMsgs},{data:assessments},{data:photos}] = _res;
   const dayIds = (days||[]).map(d=>d.id);
-  const {data:exercises,error:exErr} = dayIds.length ? await sb.from("exercises").select("*").in("day_id", dayIds).order("position") : {data:[],error:null};
+  const {data:exercises,error:exErr} = dayIds.length ? await fetchAllPaged(()=>sb.from("exercises").select("*").in("day_id", dayIds).order("position")) : {data:[],error:null};
   if(exErr){ toast("⚠️ Não carregou os exercícios do banco agora; mantive os dados deste aparelho."); return; }
   const localIdByRemote = {};
   const localOnly = DB.students.filter(x=>!x.demo && !isUuid(x.remoteId) && !students.some(rs=>rs.access_code===x.code));
@@ -1435,7 +1499,12 @@ async function loadRemoteStudents(){
   DB.students = students.map(rs=>{
     const prev = prevByRemote[rs.id] || prevByCode[rs.access_code];
     const localId = prev ? prev.id : uid(); localIdByRemote[rs.id]=localId;
-    if(prev && studentSaveState(prev)!=="salvo"){ prev.remoteId=rs.id; return prev; }
+    if(prev && studentSaveState(prev)!=="salvo"){ prev.remoteId=rs.id;
+      if(rs.updated_at && prev.syncedAt && rs.updated_at>prev.syncedAt && !prev.conflictWarned){
+        prev.conflict=true; prev.conflictWarned=true;
+        setTimeout(()=>toast("⚠️ "+prev.name+" foi alterado em outro aparelho e há pendência aqui. Confira e toque em 💾 Salvar para valer esta versão."),50);
+      }
+      return prev; }
     const myDays = (days||[]).filter(d=>d.student_id===rs.id).map(rd=>({
       id:rd.id, remoteId:rd.id, name:rd.name,
       exercises:(exercises||[]).filter(e=>e.day_id===rd.id).map(re=>({id:re.id, remoteId:re.id, name:re.name, group:re.muscle_group,
@@ -1444,6 +1513,8 @@ async function loadRemoteStudents(){
     const fresh={id:localId, remoteId:rs.id, name:rs.name, code:rs.access_code, divisionName:rs.division_name||"",
       days:myDays, week:Array.isArray(rs.week_schedule)?rs.week_schedule:[null,null,null,null,null,null,null],
       plan:rs.plan||"", dueDate:rs.due_date||"", goal:rs.goal||"", restrictions:rs.restrictions||"", cycleStart:rs.cycle_start||"", anamnesis:rs.anamnesis||{}, billing:Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},rs.billing||{}), syncState:"ok", syncError:""};
+    fresh.knownDayIds=myDays.map(d=>d.remoteId);
+    fresh.knownExIds=myDays.flatMap(d=>d.exercises.map(e=>e.remoteId));
     fresh.syncedHash=studentFingerprint(fresh);
     if(prev && prev.syncedAt) fresh.syncedAt=prev.syncedAt;
     return fresh;
@@ -1458,7 +1529,7 @@ async function loadRemoteStudents(){
   };
   DB.logs = (logs||[]).map(l=>({id:l.id, remoteId:l.id, studentId:localIdByRemote[l.student_id], exerciseId:exLocal(l.exercise_id),
     exerciseName:l.exercise_name, group:l.muscle_group, date:l.log_date, setIndex:l.set_index,
-    load:+l.load_kg, reps:l.reps, rir:l.rir, syncState:"ok"}));
+    load:clampNum(l.load_kg,0,2000,0), reps:Math.round(clampNum(l.reps,0,1000,0)), rir:l.rir, syncState:"ok"}));
   DB.logs = mergePendingLogs(DB.logs, prevLogs, studentIdsNow);
   const codeByLocal={}; DB.students.forEach(x=>{ codeByLocal[x.id]=x.code; });
   DB.sessions = (sessions||[]).map(x=>sessionFromRemote(x, localIdByRemote[x.student_id], codeByLocal[localIdByRemote[x.student_id]]));
@@ -1516,7 +1587,15 @@ function mergePendingLogs(remote, prev, studentIdsNow){
   });
   return out;
 }
-async function syncSetLog(st, e, si, load, reps, rir, dateISO){
+const logSyncQueues={};
+function queueLogOp(key,fn){ const prev=logSyncQueues[key]||Promise.resolve();
+  const run=prev.catch(()=>{}).then(fn); logSyncQueues[key]=run;
+  run.finally(()=>{ if(logSyncQueues[key]===run) delete logSyncQueues[key]; }); return run; }
+function syncSetLog(st,e,si,load,reps,rir,dateISO){
+  return queueLogOp(st.id+"|"+(e.id||normExName(e.name))+"|"+(dateISO||todayISO())+"|"+si,
+    ()=>syncSetLogInner(st,e,si,load,reps,rir,dateISO));
+}
+async function syncSetLogInner(st, e, si, load, reps, rir, dateISO){
   const date=dateISO||todayISO();
   const entry=(DB.logs||[]).find(l=>l.studentId===st.id && l.date===date && l.setIndex===si && (l.exerciseId===e.id || normExName(l.exerciseName)===normExName(e.name)));
   if(entry){ entry.syncState="pendente"; entry.studentCode=st.code; }
@@ -1550,7 +1629,11 @@ async function syncSetLog(st, e, si, load, reps, rir, dateISO){
     return false;
   }
 }
-async function syncDeleteSetLog(st, e, si, dateISO){
+function syncDeleteSetLog(st,e,si,dateISO){
+  return queueLogOp(st.id+"|"+(e.id||normExName(e.name))+"|"+(dateISO||todayISO())+"|"+si,
+    ()=>syncDeleteSetLogInner(st,e,si,dateISO));
+}
+async function syncDeleteSetLogInner(st, e, si, dateISO){
   const date=dateISO||todayISO();
   DB.deletedLogs=DB.deletedLogs||[];
   const tomb={studentId:st.id, studentCode:st.code, exerciseId:e.id, exerciseName:e.name, setIndex:si, date};
@@ -1579,14 +1662,15 @@ async function syncDeleteSetLog(st, e, si, dateISO){
 }
 async function retryPendingLogs(){
   if(!sb || !session) return;
-  for(const l of (DB.logs||[]).filter(x=>x.syncState==="pendente"||x.syncState==="erro")){
+  const onlyStudent=session.role==="student"?session.studentId:null;
+  for(const l of (DB.logs||[]).filter(x=>(x.syncState==="pendente"||x.syncState==="erro")&&(!onlyStudent||x.studentId===onlyStudent))){
     const st=DB.students.find(x=>x.id===l.studentId) || (l.studentCode?DB.students.find(x=>x.code===l.studentCode):null);
     if(!st) continue;
     let ex=null;
     (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{ if(e.id===l.exerciseId||normExName(e.name)===normExName(l.exerciseName)) ex=ex||e; }));
     await syncSetLog(st, ex||{id:l.exerciseId,name:l.exerciseName,group:l.group||"Outro"}, l.setIndex, l.load, l.reps, l.rir??null, l.date);
   }
-  for(const d of [...(DB.deletedLogs||[])]){
+  for(const d of [...(DB.deletedLogs||[])].filter(x=>!onlyStudent||x.studentId===onlyStudent)){
     const st=DB.students.find(x=>x.id===d.studentId) || (d.studentCode?DB.students.find(x=>x.code===d.studentCode):null);
     if(!st) continue;
     await syncDeleteSetLog(st,{id:d.exerciseId,name:d.exerciseName},d.setIndex,d.date);
@@ -1950,6 +2034,15 @@ function sessionFromRemote(r, studentId, studentCode){
   return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.session_date,
     dayName:r.day_name||"", comment:r.comment||"", syncState:"ok", syncError:""};
 }
+/* Resposta inesperada do banco (ex.: true/objeto sem data) nunca
+   sobrescreve o registro local nem apaga a data — tela nao quebra. */
+function mergeDailyRemote(target, converted){
+  if(!converted || typeof converted!=="object" || !converted.date) return target;
+  const keepDate=target.date;
+  Object.assign(target, converted);
+  if(!target.date) target.date=keepDate;
+  return target;
+}
 function isPendingDaily(x){
   return !!x && (x.syncState==="erro" || x.syncState==="pendente" || !isUuid(x.remoteId||x.id));
 }
@@ -1966,7 +2059,7 @@ function mergePendingDaily(remoteArr, prevArr, fields, studentIdsNow){
     if(!isPendingDaily(x)) return;
     const remote=byKey[x.studentId+"|"+x.date];
     if(remote){
-      fields.forEach(f=>{ if(x[f]!==null && x[f]!==undefined && x[f]!=="") remote[f]=x[f]; });
+      fields.forEach(f=>{ remote[f]=(x[f]===undefined?null:x[f]); }); // pendente manda, inclusive campo limpo
       remote.syncState="pendente"; remote.syncError=x.syncError||"";
     } else {
       const copy={...x, syncState:x.syncState==="ok"?"pendente":(x.syncState||"pendente")};
@@ -2014,7 +2107,7 @@ async function syncCheckin(st, c){
          p_body_fat_pct:numOrNull(c.fat), p_energy_score:numOrNull(c.energy),
          p_update_energy:true}),20000);
       if(error || !data) throw error || new Error("student_save_checkin retornou vazio");
-      Object.assign(c, checkinFromRemote(data, st.id, st.code));
+      mergeDailyRemote(c, data&&typeof data==="object"?checkinFromRemote(data, st.id, st.code):null);
     } else if(trainerUser){
       if(!await ensureStudentInDb(st)) throw new Error("Aluno ainda não salvo no banco.");
       const {data:existing,error:selErr}=await comTimeout(sb.from("checkins").select("*")
@@ -2032,7 +2125,7 @@ async function syncCheckin(st, c){
          thigh_cm:merged.thigh, hip_cm:merged.hip, waist_cm:merged.waist, body_fat_pct:merged.fat},
         {onConflict:"student_id,checkin_date"}).select("*").single(),20000);
       if(error) throw error;
-      Object.assign(c, checkinFromRemote(data, st.id, st.code));
+      mergeDailyRemote(c, data&&typeof data==="object"?checkinFromRemote(data, st.id, st.code):null);
     } else throw new Error("Entre como treinador ou pelo convite do aluno para salvar.");
     c.syncState="ok"; c.syncError=""; save();
     return true;
@@ -2052,7 +2145,7 @@ async function syncHabits(st, h){
          p_sleep_hours:numOrNull(h.sleepH),
          p_cycle_start:st.cycleStart||null, p_update_cycle:true}),20000);
       if(error || !data) throw error || new Error("student_save_habits retornou vazio");
-      Object.assign(h, habitFromRemote(data, st.id, st.code));
+      mergeDailyRemote(h, data&&typeof data==="object"?habitFromRemote(data, st.id, st.code):null);
       if(data.cycle_start!==undefined) st.cycleStart=data.cycle_start||"";
     } else if(trainerUser){
       if(!await ensureStudentInDb(st)) throw new Error("Aluno ainda não salvo no banco.");
@@ -2066,7 +2159,7 @@ async function syncHabits(st, h){
          steps:merged.steps, water_cups:merged.water, sleep_hours:merged.sleepH},
         {onConflict:"student_id,habit_date"}).select("*").single(),20000);
       if(error) throw error;
-      Object.assign(h, habitFromRemote(data, st.id, st.code));
+      mergeDailyRemote(h, data&&typeof data==="object"?habitFromRemote(data, st.id, st.code):null);
       const {error:cycleErr}=await comTimeout(sb.from("students")
         .update({cycle_start:st.cycleStart||null}).eq("id",st.remoteId),20000);
       if(cycleErr) throw cycleErr;
@@ -2088,7 +2181,7 @@ async function syncSessionRecord(st, sess){
         {p_code:st.code, p_date:sess.date, p_day_name:sess.dayName||"",
          p_comment:sess.comment||""}),20000);
       if(error || !data) throw error || new Error("student_save_session retornou vazio");
-      Object.assign(sess, sessionFromRemote(data, st.id, st.code));
+      mergeDailyRemote(sess, data&&typeof data==="object"?sessionFromRemote(data, st.id, st.code):null);
     } else if(trainerUser){
       if(!await ensureStudentInDb(st)) throw new Error("Aluno ainda não salvo no banco.");
       const {data:existing,error:selErr}=await comTimeout(sb.from("workout_sessions").select("*")
@@ -2100,7 +2193,7 @@ async function syncSessionRecord(st, sess){
          comment:sess.comment||(existing?existing.comment:"")||""},
         {onConflict:"student_id,session_date"}).select("*").single(),20000);
       if(error) throw error;
-      Object.assign(sess, sessionFromRemote(data, st.id, st.code));
+      mergeDailyRemote(sess, data&&typeof data==="object"?sessionFromRemote(data, st.id, st.code):null);
     } else throw new Error("Entre como treinador ou pelo convite do aluno para salvar.");
     sess.syncState="ok"; sess.syncError=""; save();
     return true;
@@ -2234,7 +2327,7 @@ function showLoginMsg(text, kind){
   const el=$("#loginMsg"); if(!el) return;
   el.textContent=text;
   el.className="msg"+(kind?" "+kind:"");
-  if(text){ try{ el.scrollIntoView({behavior:"smooth", block:"center"}); }catch(e){} }
+  if(text){ try{ (el.scrollIntoView&&el.scrollIntoView({behavior:"smooth", block:"center"})); }catch(e){} }
 }
 function traduzErroLogin(error){
   const code=(error && (error.code||error.error_code))||"";
@@ -2481,25 +2574,37 @@ $("#installBtn").onclick = async () => {
 if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
 
 /* ---------- Timer: cronômetro grande no meio da tela ---------- */
-let timerInt=null, timerLeft=0, timerTotal=0, timerEndsAt=0;
-function fmtTimer(sec){ return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0"); }
+let timerInt=null, timerLeft=0, timerTotal=0, timerEndsAt=0, timerCloseTimeout=null, timerAudio=null, timerWakeLock=null, timerLabelText="";
+function timerBeepPrime(){ try{ const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
+  timerAudio=timerAudio||new AC(); if(timerAudio.state==="suspended") timerAudio.resume(); }catch(e){} }
+function timerBeep(){ try{ const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return;
+  timerAudio=timerAudio||new AC(); if(timerAudio.state==="suspended") timerAudio.resume();
+  [0,0.25,0.5].forEach(off=>{ const o=timerAudio.createOscillator(), g=timerAudio.createGain();
+    o.frequency.value=880; g.gain.setValueAtTime(0.25,timerAudio.currentTime+off);
+    g.gain.exponentialRampToValueAtTime(0.001,timerAudio.currentTime+off+0.2);
+    o.connect(g).connect(timerAudio.destination); o.start(timerAudio.currentTime+off); o.stop(timerAudio.currentTime+off+0.22); });
+}catch(e){} }
+async function timerWake(on){ try{ if(on&&navigator.wakeLock&&!timerWakeLock) timerWakeLock=await navigator.wakeLock.request("screen");
+  if(!on&&timerWakeLock){ await timerWakeLock.release(); timerWakeLock=null; } }catch(e){ timerWakeLock=null; } }
+function fmtTimer(sec){ sec=Math.round(clampNum(sec,0,3600,0)); return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0"); }
 function drawTimer(){
   $("#timerText").textContent=fmtTimer(Math.max(0,timerLeft));
   const pct=timerTotal>0?Math.max(0,Math.min(100,timerLeft/timerTotal*100)):0;
   const bar=$("#timerProgress"); if(bar) bar.style.width=pct+"%";
 }
 function closeTimer(){
-  clearInterval(timerInt); timerInt=null;
+  clearInterval(timerInt); timerInt=null; clearTimeout(timerCloseTimeout); timerWake(false);
   $("#timerBar").classList.add("hidden");
   $("#timerBar").classList.remove("done");
 }
 function startTimer(sec,label){
-  clearInterval(timerInt);
-  timerLeft=Math.max(0,Math.round(+sec)||0); timerTotal=timerLeft; timerEndsAt=Date.now()+timerLeft*1000;
+  clearInterval(timerInt); clearTimeout(timerCloseTimeout);
+  timerBeepPrime(); timerWake(true);
+  timerLeft=Math.round(clampNum(sec,0,600,0)); timerTotal=timerLeft; timerEndsAt=Date.now()+timerLeft*1000;
   const bar=$("#timerBar");
   bar.classList.remove("hidden","done");
   bar.classList.remove("pop"); void bar.offsetWidth; bar.classList.add("pop");
-  $("#timerLabel").textContent=label||"⏱ Descanso";
+  timerLabelText=label||timerLabelText||"⏱ Descanso"; $("#timerLabel").textContent=timerLabelText;
   drawTimer();
   if(timerLeft<=0){ finishTimer(); return; }
   timerInt=setInterval(()=>{
@@ -2514,12 +2619,17 @@ function finishTimer(){
   $("#timerLabel").textContent="Bora! Próxima série 💪";
   $("#timerText").textContent="0:00";
   if(navigator.vibrate) navigator.vibrate([200,100,200]);
+  timerBeep(); timerWake(false);
+  if(document.hidden && "Notification" in window && Notification.permission==="granted"){
+    try{ new Notification("Método R — descanso acabou 💪",{body:"Bora pra próxima série!",tag:"metodo-r-descanso"}); }catch(e){}
+  }
   toast("⏱ Descanso acabou — bora pra próxima série 💪");
-  setTimeout(()=>{ if(!timerInt) closeTimer(); },3000);
+  clearTimeout(timerCloseTimeout);
+  timerCloseTimeout=setTimeout(()=>{ if(!timerInt) closeTimer(); },3000);
 }
 $("#timerStop").onclick=()=>closeTimer();
 $("#timerPlus").onclick=()=>{
-  if(!timerInt && timerLeft<=0){ startTimer(15); return; }
+  if(!timerInt && timerLeft<=0){ startTimer(15,timerLabelText); return; }
   timerEndsAt=Math.max(Date.now(),timerEndsAt)+15000;
   timerLeft=Math.max(0,Math.ceil((timerEndsAt-Date.now())/1000)); timerTotal=Math.max(timerTotal,timerLeft);
   if(!timerInt && timerLeft>0) timerInt=setInterval(()=>{ timerLeft=Math.max(0,Math.ceil((timerEndsAt-Date.now())/1000)); if(timerLeft<=0){ finishTimer(); return; } drawTimer(); },250);
@@ -2594,8 +2704,10 @@ function billingOf(st){ st.billing=Object.assign({block:false,amount:"",cycleMon
    devolvido ao aluno pelo student_by_code) — sem SQL novo. */
 function localTodayISO(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function addMonthsFromISO(iso, months){
-  const d=new Date((iso||localTodayISO())+"T12:00"); const dia=d.getDate();
-  d.setDate(1); d.setMonth(d.getMonth()+Math.max(1,+months||1));
+  if(!validISODate(iso)) iso=localTodayISO();
+  months=[1,3,6,12].includes(+months)?+months:1;
+  const d=new Date(iso+"T12:00"); const dia=d.getDate();
+  d.setDate(1); d.setMonth(d.getMonth()+months);
   const ultimo=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(); d.setDate(Math.min(dia,ultimo));
   return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 }
@@ -2623,15 +2735,15 @@ function planDatesStripHtml(st){
       <label>Começo do plano<input id="planStartTop" type="date" value="${esc(b.startDate||"")}"></label>
       <label>Vencimento<input id="planDueTop" type="date" value="${esc(st.dueDate||"")}"></label>
       <button class="btn small primary" id="savePlanDatesTop">Salvar datas</button>
-      <button class="btn small" data-goto="acompanhamento" data-student="${st.id}">Plano e cobrança</button>
+      <button class="btn small" data-goto="acompanhamento" data-student="${esc(st.id)}">Plano e cobrança</button>
     </div></div>`;
 }
 function dueDays(st){
-  if(!st || !st.dueDate) return null;
+  if(!st || !validISODate(st.dueDate)) return null;
   const hoje=new Date(); hoje.setHours(12,0,0,0);
   return Math.round((new Date(st.dueDate+"T12:00")-hoje)/86400000);
 }
-function dataBR2(iso){ return iso?String(iso).slice(0,10).split("-").reverse().join("/"):""; }
+function dataBR2(iso){ return validISODate(String(iso||"").slice(0,10))?String(iso).slice(0,10).split("-").reverse().join("/"):esc(String(iso||"").slice(0,10)); }
 function billingStatus(st){
   const d=dueDays(st);
   if(d===null) return {key:"sem",label:"sem vencimento",days:null};
@@ -2643,13 +2755,31 @@ function billingStatus(st){
 function isBlocked(st){
   return !!st && billingOf(st).block && dueDays(st)!==null && dueDays(st)<0;
 }
-function payLinkFor(st){ const v=(billingOf(st).payLink||"").trim(); if(/^https:\/\//i.test(v)) return v; const d=String(CFG.paymentUrl||"").trim(); return /^https:\/\//i.test(d)?d:""; }
+function payLinkFor(st){ const v=(billingOf(st).payLink||"").trim();
+  if(v) return safeHttpUrl(v)&&/^https:\/\//i.test(v)?v:""; // link próprio inválido NÃO cai no genérico
+  const d=String(CFG.paymentUrl||"").trim(); return /^https:\/\//i.test(d)?d:""; }
+function readBillingForm(st){
+  const pay=$("#billPayLink").value.trim();
+  if(pay && !(/^https:\/\//i.test(pay)&&safeHttpUrl(pay))) return "⚠️ Link de pagamento precisa ser um https:// válido.";
+  const amount=$("#billAmount").value.trim();
+  if(amount && !/^\d{1,7}([.,]\d{1,2})?$/.test(amount)) return "⚠️ Valor inválido — use só números, ex.: 200 ou 199,90.";
+  const start=$("#billStart")?$("#billStart").value:"", due=$("#due").value;
+  if(start&&!validISODate(start)) return "⚠️ Data de começo inválida.";
+  if(due&&!validISODate(due)) return "⚠️ Vencimento inválido.";
+  if(start&&due&&start>due) return "⚠️ Começo do plano depois do vencimento — confira as datas.";
+  st.plan=$("#plan").value.trim().slice(0,80); st.dueDate=due;
+  const b=billingOf(st); b.startDate=start; b.amount=amount;
+  b.cycleMonths=[1,3,6,12].includes(+$("#billCycle").value)?+$("#billCycle").value:1;
+  b.payLink=pay; b.block=$("#billBlock").checked;
+  return "";
+}
 function markPaid(st){
   const b=billingOf(st), hoje=localTodayISO(), vencAnterior=st.dueDate||"";
   b.lastPaidAt=hoje;
-  b.history=[{paidAt:hoje,plan:st.plan||"",amount:b.amount||"",previousStart:b.startDate||"",previousDue:vencAnterior}].concat(b.history||[]).slice(0,24);
+  b.history=[{paidAt:hoje,plan:st.plan||"",amount:b.amount||"",previousStart:b.startDate||"",previousDue:vencAnterior,
+    previousPlan:st.plan||"",previousAmount:b.amount||"",previousCycle:b.cycleMonths||1,previousBlock:!!b.block,previousPayLink:b.payLink||""}].concat(b.history||[]).slice(0,24);
   /* Novo ciclo começa no vencimento anterior (renovou em dia) ou hoje (vencido). */
-  b.startDate=(vencAnterior && vencAnterior>=hoje) ? vencAnterior : hoje;
+  b.startDate=(validISODate(vencAnterior) && vencAnterior>=hoje) ? vencAnterior : hoje;
   st.dueDate=addMonthsFromISO(b.startDate,b.cycleMonths);
   save();
 }
@@ -2690,13 +2820,7 @@ function billingCardHtml(st){
 function bindBilling(st){
   const sp=$("#savePlan");
   if(sp) sp.onclick=async()=>{
-    const pay=$("#billPayLink").value.trim();
-    if(pay && !/^https:\/\//i.test(pay)){ toast("⚠️ Link de pagamento precisa começar com https://"); return; }
-    st.plan=$("#plan").value.trim(); st.dueDate=$("#due").value;
-    const b=billingOf(st);
-    if($("#billStart")) b.startDate=$("#billStart").value;
-    b.amount=$("#billAmount").value.trim(); b.cycleMonths=+$("#billCycle").value||1;
-    b.payLink=pay; b.block=$("#billBlock").checked;
+    const erro=readBillingForm(st); if(erro){ toast(erro); return; }
     save(); formDirty=false; render();
     const ok=await syncStudent(st,{silent:true});
     toast(ok?"💳 Cobrança de "+st.name+" salva no banco.":"⚠️ Cobrança salva só neste aparelho: "+(st.billingSyncError||st.syncError||"toque em 💾 Salvar."));
@@ -2706,7 +2830,12 @@ function bindBilling(st){
   if(up) up.onclick=async()=>{
     const b=billingOf(st), h=(b.history||[])[0]; if(!h) return;
     if(!confirm("Desfazer a última renovação de "+st.name+"?")) return;
-    b.history=b.history.slice(1); b.startDate=h.previousStart||b.startDate; st.dueDate=h.previousDue||st.dueDate;
+    b.history=b.history.slice(1); b.startDate=h.previousStart||""; st.dueDate=h.previousDue||"";
+    if(h.previousPlan!==undefined) st.plan=h.previousPlan;
+    if(h.previousAmount!==undefined) b.amount=h.previousAmount;
+    if(h.previousCycle!==undefined) b.cycleMonths=h.previousCycle;
+    if(h.previousBlock!==undefined) b.block=h.previousBlock;
+    if(h.previousPayLink!==undefined) b.payLink=h.previousPayLink;
     b.lastPaidAt=(b.history[0]||{}).paidAt||"";
     save(); render();
     const ok=await syncStudent(st,{silent:true});
@@ -2717,16 +2846,15 @@ function bindBilling(st){
   if(mp) mp.onclick=async()=>{
     if(mp.disabled) return;
     if(!confirm("Marcar "+st.name+" como pago e renovar o plano?")) return;
-    mp.disabled=true;
-    // Salva o que estiver na tela antes de renovar.
-    if($("#plan")){ st.plan=$("#plan").value.trim(); st.dueDate=$("#due").value;
-      const b=billingOf(st); if($("#billStart")) b.startDate=$("#billStart").value; b.amount=$("#billAmount").value.trim();
-      b.cycleMonths=+$("#billCycle").value||1; b.payLink=$("#billPayLink").value.trim(); b.block=$("#billBlock").checked; }
+    if(window.__markPaidLock===st.id) return; window.__markPaidLock=st.id; mp.disabled=true;
+    try{
+    if($("#plan")){ const erro=readBillingForm(st); if(erro){ toast(erro); return; } }
     markPaid(st); formDirty=false; render();
     const ok=await syncStudent(st,{silent:true});
     toast(ok?"✅ "+st.name+" marcado como pago. Novo vencimento: "+dataBR2(st.dueDate)+"."
       :"⚠️ Pago registrado só neste aparelho: "+(st.billingSyncError||st.syncError||"toque em 💾 Salvar."));
     render();
+    }finally{ window.__markPaidLock=null; }
   };
 }
 
@@ -2896,7 +3024,7 @@ function detectNewEvents(){
     const mine=isTrainer()?m.sender==="trainer":m.sender==="student";
     if(mine) return;
     const s=DB.students.find(x=>x.id===m.studentId);
-    browserNotify("Método R 💬", isTrainer()?((s?s.name:"Aluno")+": "+m.body.slice(0,80)):("Ruan: "+m.body.slice(0,80)), "msg:"+m.id);
+    browserNotify("Método R 💬", isTrainer()?((s?s.name:"Aluno")+": "+String(m.body||"").slice(0,80)):("Ruan: "+String(m.body||"").slice(0,80)), "msg:"+m.id);
     toast("💬 Nova mensagem"+(isTrainer()&&s?" de "+s.name:" do Ruan")+".");
   });
   (DB.comments||[]).forEach(c=>{
@@ -2907,8 +3035,8 @@ function detectNewEvents(){
     if(mine) return;
     const s=DB.students.find(x=>x.id===c.studentId);
     browserNotify("Método R 💬",
-      isTrainer()?((s?s.name:"Aluno")+" comentou"+(c.exerciseName?" em "+c.exerciseName:"")+": "+c.text.slice(0,80))
-        :("Ruan comentou"+(c.exerciseName?" em "+c.exerciseName:"")+": "+c.text.slice(0,80)),
+      isTrainer()?((s?s.name:"Aluno")+" comentou"+(c.exerciseName?" em "+c.exerciseName:"")+": "+String(c.text||"").slice(0,80))
+        :("Ruan comentou"+(c.exerciseName?" em "+c.exerciseName:"")+": "+String(c.text||"").slice(0,80)),
       "comment:"+c.id);
     toast("💬 Novo comentário"+(isTrainer()&&s?" de "+s.name:" do Ruan")+(c.exerciseName?" em "+c.exerciseName:"")+".");
   });
@@ -2952,7 +3080,13 @@ async function refreshStudentData(){
     return true;
   }catch(e){ console.warn("refreshStudentData",e); return false; }
 }
+let pollRunning=false;
 async function pollNotifications(){
+  if(!session || document.hidden || pollRunning) return;
+  pollRunning=true;
+  try{ return await pollNotificationsInner(); }finally{ pollRunning=false; }
+}
+async function pollNotificationsInner(){
   if(!session || document.hidden) return;
   if(videoAssistindo()) return; // não recarrega dados nem re-renderiza no meio do vídeo; tenta no próximo ciclo
   try{
@@ -3038,20 +3172,31 @@ async function refreshPhotos(st){
     return true;
   }catch(e){ console.warn("refreshPhotos",e); return false; }
 }
+function fotoErroMsg(err){
+  const m=String(err&&err.message||err||"");
+  if(m==="heic") return "⚠️ Foto HEIC do iPhone não abre aqui. Abra a foto, toque em Compartilhar → Salvar como imagem/JPG, ou mude Ajustes → Câmera → Formatos → Mais Compatível, e tente de novo.";
+  if(m==="grande") return "⚠️ Foto muito grande (acima de 25 MB). Escolha uma versão menor.";
+  if(m==="formato") return "⚠️ Esse arquivo não é uma foto. Escolha uma imagem da galeria.";
+  return "⚠️ Não consegui ler essa foto. Tente outra imagem (JPG/PNG).";
+}
 function compressPhoto(file){
   return new Promise((resolve,reject)=>{
+    if(!file || !/^image\//.test(file.type||"")) return reject(new Error("formato"));
+    if(/heic|heif/i.test(file.type+" "+(file.name||""))) return reject(new Error("heic"));
+    if(file.size>25*1048576) return reject(new Error("grande"));
     const url=URL.createObjectURL(file), img=new Image();
     img.onload=()=>{
       try{
         const max=900, scale=Math.min(1,max/Math.max(img.width,img.height));
         const c=document.createElement("canvas");
         c.width=Math.max(1,Math.round(img.width*scale)); c.height=Math.max(1,Math.round(img.height*scale));
-        c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+        const ctx=c.getContext("2d"); ctx.fillStyle="#ffffff"; ctx.fillRect(0,0,c.width,c.height);
+        ctx.drawImage(img,0,0,c.width,c.height);
         URL.revokeObjectURL(url);
         resolve(c.toDataURL("image/jpeg",0.75));
-      }catch(e){ reject(e); }
+      }catch(e){ URL.revokeObjectURL(url); reject(e); }
     };
-    img.onerror=reject; img.src=url;
+    img.onerror=()=>{ URL.revokeObjectURL(url); reject(new Error("leitura")); }; img.src=url;
   });
 }
 function photosCardHtml(st){
@@ -3091,17 +3236,21 @@ function bindPhotos(st){
     const input=card.querySelector("[data-photo-file]");
     if(!input) return;
     input.onchange=async e=>{
-      const file=e.target.files[0]; if(!file) return;
+      const file=e.target.files[0]; e.target.value=""; if(!file||input.dataset.busy) return;
+      input.dataset.busy="1";
       try{
-        const dataUrl=await compressPhoto(file);
         const dateInput=card.querySelector("[data-photo-date]");
+        const fotoData=(dateInput&&dateInput.value)||todayISO();
+        if(!validISODate(fotoData)||fotoData>todayISO()){ toast("⚠️ Data da foto inválida ou no futuro — confira."); return; }
+        const dataUrl=await compressPhoto(file);
         const photo={id:uid(),studentId:st.id,studentCode:st.code,
-          date:(dateInput&&dateInput.value)||todayISO(),dataUrl,label:"",syncState:"pendente"};
+          date:fotoData,dataUrl,label:"",syncState:"pendente"};
         DB.photos=DB.photos||[]; DB.photos.push(photo); save(); render();
         const ok=await syncPhoto(st,photo);
         if(ok) toast("📷 Foto de evolução salva.");
         render();
-      }catch(err){ toast("⚠️ Não consegui ler essa foto. Tente outra imagem."); }
+      }catch(err){ toast(fotoErroMsg(err)); }
+      finally{ delete input.dataset.busy; }
     };
   });
   document.querySelectorAll("[data-compare]").forEach(btn=>btn.onclick=()=>{
@@ -3197,7 +3346,7 @@ function mergePosturalForStudent(st,photoRows,commentRows){
   const mergedPhotos=remotePhotos.map(p=>pendingByRemote[p.id]
     ? {...p,...pendingByRemote[p.id],id:p.id,remoteId:p.id,dataUrl:pendingByRemote[p.id].dataUrl||p.dataUrl,
        lines:(session&&session.role==="student")?p.lines:pendingByRemote[p.id].lines}
-    : p).concat(pendingPhotos.filter(p=>!isUuid(p.remoteId)));
+    : p).concat(pendingPhotos.filter(p=>!(isUuid(p.remoteId)&&remoteIds.has(p.remoteId))));
   DB.posturalPhotos=(DB.posturalPhotos||[]).filter(p=>p.studentId!==st.id&&p.studentCode!==st.code).concat(mergedPhotos);
 
   const remoteComments=(commentRows||[]).map(r=>posturalCommentFromRemote(r,st.id,st.code));
@@ -3212,7 +3361,7 @@ function mergePosturalForStudent(st,photoRows,commentRows){
     .concat(remoteComments.map(c=>pendingCommentByRemote[c.id]
       ? {...c,...pendingCommentByRemote[c.id],id:c.id,remoteId:c.id}
       : c))
-    .concat(pendingComments.filter(c=>!isUuid(c.remoteId)));
+    .concat(pendingComments.filter(c=>!(isUuid(c.remoteId)&&remoteCommentIds.has(c.remoteId))));
   save();
 }
 async function refreshPostural(st){
@@ -3265,7 +3414,7 @@ async function syncPosturalPhoto(st,photo,opts){
       const {data,error}=await comTimeout(sb.rpc("student_save_postural_photo",
         {p_code:st.code,p_position:photo.position,p_date:photo.date,
          p_data_url:photo.dataUrl||"",p_lines:null,p_client_id:photo.clientId}),30000);
-      if(error||!data) throw error||new Error("student_save_postural_photo retornou vazio");
+      if(error||!data||!data.id) throw error||new Error("student_save_postural_photo retornou vazio");
       const oldId=photo.id;
       photo.remoteId=data.id; photo.id=data.id;
       if(data.lines) photo.lines=cleanPosturalLines(data.lines);
@@ -3401,8 +3550,8 @@ function posturalPositionHtml(st,pos,label){
           <p><strong>${esc(c.author||"Treinador")}:</strong> ${esc(c.body)}</p>
           <small class="muted">${c.createdAt?dataBR2(c.createdAt):""}${c.syncState==="erro"?' · <span class="sync-warn">⚠️ só neste aparelho</span>':""}</small>
           ${trainer?`<div class="row postural-comment-actions">
-            <button class="btn small" data-postural-edit-comment="${c.id}">✏️ Editar laudo</button>
-            <button class="btn small ghost" data-postural-del-comment="${c.id}">Excluir</button></div>`:""}
+            <button class="btn small" data-postural-edit-comment="${esc(c.id)}">✏️ Editar laudo</button>
+            <button class="btn small ghost" data-postural-del-comment="${esc(c.id)}">Excluir</button></div>`:""}
         </div>`).join("")
         :`<p class="muted">${trainer?"Escreva o laudo técnico desta foto.":"O laudo técnico do Ruan aparecerá aqui."}</p>`}
       ${trainer?`<label>Laudo técnico<textarea data-postural-comment-input="${photo.id}" placeholder="Escreva o laudo técnico desta foto"></textarea></label>
@@ -3437,7 +3586,7 @@ function bindPostural(st){
     if(posturalOpen){
       refreshPostural(st).then(()=>renderBackground());
       const sec=document.querySelector("[data-postural-section]");
-      if(sec&&sec.scrollIntoView) sec.scrollIntoView({behavior:"smooth",block:"start"});
+      if(sec&&sec.scrollIntoView) (sec.scrollIntoView&&sec.scrollIntoView({behavior:"smooth",block:"start"}));
     }
   };
   const linesToggle=document.querySelector("[data-postural-lines-toggle]");
@@ -3453,13 +3602,16 @@ function bindPostural(st){
   });
   document.querySelectorAll("[data-postural-file]").forEach(input=>{
     input.onchange=async e=>{
-      const file=e.target.files[0]; if(!file) return;
+      const file=e.target.files[0]; e.target.value=""; if(!file||input.dataset.busy) return;
+      input.dataset.busy="1";
       const pos=input.dataset.posturalFile;
       try{
-        const dataUrl=await compressPhoto(file);
         const dateInput=document.querySelector(`[data-postural-date="${pos}"]`);
+        const fotoData=(dateInput&&dateInput.value)||todayISO();
+        if(!validISODate(fotoData)||fotoData>todayISO()){ toast("⚠️ Data da foto inválida ou no futuro — confira."); return; }
+        const dataUrl=await compressPhoto(file);
         const photo={id:uid(),studentId:st.id,studentCode:st.code,position:pos,
-          date:(dateInput&&dateInput.value)||todayISO(),dataUrl,
+          date:fotoData,dataUrl,
           lines:[{o:"v",p:50},{o:"h",p:50}],createdAt:new Date().toISOString(),
           syncState:"pendente",syncError:""};
         DB.posturalPhotos=DB.posturalPhotos||[]; DB.posturalPhotos.push(photo);
@@ -3468,13 +3620,14 @@ function bindPostural(st){
         const ok=await syncPosturalPhoto(st,photo);
         if(ok) toast("🧍 Foto postural de "+posturalLabel(pos).toLowerCase()+" salva.");
         render();
-      }catch(err){ toast("⚠️ Não consegui ler essa foto. Tente outra imagem."); }
+      }catch(err){ toast(fotoErroMsg(err)); }
+      finally{ delete input.dataset.busy; }
     };
   });
   document.querySelectorAll("[data-postural-save-date]").forEach(btn=>btn.onclick=async()=>{
     const photo=(DB.posturalPhotos||[]).find(p=>p.id===btn.dataset.posturalSaveDate); if(!photo) return;
     const input=document.querySelector(`[data-postural-date="${photo.position}"]`);
-    if(input&&input.value) photo.date=input.value;
+    if(input&&input.value){ if(!validISODate(input.value)||input.value>todayISO()) return toast("⚠️ Data inválida ou no futuro — confira."); photo.date=input.value; }
     photo.syncState="pendente"; save(); render();
     const ok=await syncPosturalPhoto(st,photo);
     toast(ok?"📅 Data da foto salva.":"⚠️ Data salva só neste aparelho.");
@@ -3644,27 +3797,31 @@ function unreadChatCount(){
   if(!session) return 0;
   return (DB.messages||[]).filter(m=>!m.readAt && (isTrainer() ? m.sender==="student" : (m.sender==="trainer" && m.studentId===currentStudentId))).length;
 }
+function draftKeyFor(el,i){
+  const exId=el.closest("[data-ex]")?.dataset.ex||"";
+  if(el.dataset.f==="load"||el.dataset.f==="reps") return el.dataset.f+":"+exId+":"+el.dataset.si;
+  if(el.dataset.comment!==undefined) return "comment:"+exId;
+  if(el.dataset.execComment!==undefined) return "execComment:"+(execState?execState.dayId+":"+execState.idx:"");
+  return el.id||null;
+}
 function captureDrafts(){
   const drafts={};
   document.querySelectorAll("#tabContent input, #tabContent textarea").forEach((el,i)=>{
     if(el.type==="file"||el.type==="checkbox"||el.type==="radio") return;
-    const key=el.id||el.dataset.comment!==undefined&&("comment:"+i)||el.dataset.execComment!==undefined&&"execComment"||null;
-    const loadKey=el.dataset.load!==undefined?("load:"+el.closest("[data-ex]")?.dataset.ex+":"+el.dataset.load):null;
-    const repsKey=el.dataset.reps!==undefined?("reps:"+el.closest("[data-ex]")?.dataset.ex+":"+el.dataset.reps):null;
-    const k=key||loadKey||repsKey;
+    const k=draftKeyFor(el,i);
     if(k && el.value) drafts[k]=el.value;
   });
   const openDetails=[...document.querySelectorAll("#tabContent details")].map((d,i)=>d.open?i:null).filter(x=>x!==null);
-  return {drafts,openDetails,scrollY:window.scrollY||0};
+  return {drafts,openDetails,scrollY:window.scrollY||0,studentId:currentStudentId,tab:currentTab};
 }
 function restoreDrafts(cap){
   if(!cap) return;
+  /* Rascunho NUNCA atravessa aluno ou aba: valor/chat/comentário digitado
+     para uma aluna não pode aparecer (nem ser salvo) em outra. */
+  if(cap.studentId!==currentStudentId || cap.tab!==currentTab) return;
   document.querySelectorAll("#tabContent input, #tabContent textarea").forEach((el,i)=>{
     if(el.type==="file"||el.type==="checkbox"||el.type==="radio") return;
-    const key=el.id||el.dataset.comment!==undefined&&("comment:"+i)||el.dataset.execComment!==undefined&&"execComment"||null;
-    const loadKey=el.dataset.load!==undefined?("load:"+el.closest("[data-ex]")?.dataset.ex+":"+el.dataset.load):null;
-    const repsKey=el.dataset.reps!==undefined?("reps:"+el.closest("[data-ex]")?.dataset.ex+":"+el.dataset.reps):null;
-    const k=key||loadKey||repsKey;
+    const k=draftKeyFor(el,i);
     if(k && cap.drafts[k]!==undefined && !el.value) el.value=cap.drafts[k];
     else if(k && cap.drafts[k]!==undefined && (k.startsWith("load:")||k.startsWith("reps:")||k==="chatInput")) el.value=cap.drafts[k];
   });
@@ -3693,6 +3850,7 @@ function render(){
   else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); const pst=student(); if(pst){ bindPhotos(pst); if(!isTrainer()) bindAvaliacao({skipRefresh:true}); } drawCharts(); }
   else if(currentTab==="avaliacao") el.innerHTML=viewAvaliacao(), bindAvaliacao();
   else if(currentTab==="acompanhamento") el.innerHTML=viewAcomp(), bindAcomp();
+  else { currentTab=isTrainer()?"alunos":"treino"; el.innerHTML=isTrainer()?viewAlunos():viewTreino(); isTrainer()?bindAlunos():bindTreino(); }
   restoreDrafts(cap);
 }
 function renderDue(){
@@ -3717,14 +3875,14 @@ function bindStudentPicker(){
 /* Ícones por aluno: Treino · Avaliação · Evolução */
 function studentShortcuts(s){
   return `<div class="student-shortcuts" role="navigation" aria-label="Atalhos de ${esc(s.name)}">
-    <button class="btn shortcut" data-goto="treino" data-student="${s.id}" aria-label="Treino de ${esc(s.name)}"><span aria-hidden="true">🏋️</span>Treino</button>
-    <button class="btn shortcut" data-goto="avaliacao" data-student="${s.id}" aria-label="Avaliação de ${esc(s.name)}"><span aria-hidden="true">📋</span>Avaliação</button>
-    <button class="btn shortcut" data-goto="progresso" data-student="${s.id}" aria-label="Gráficos de evolução de ${esc(s.name)}"><span aria-hidden="true">📈</span>Evolução</button>
+    <button class="btn shortcut" data-goto="treino" data-student="${esc(s.id)}" aria-label="Treino de ${esc(s.name)}"><span aria-hidden="true">🏋️</span>Treino</button>
+    <button class="btn shortcut" data-goto="avaliacao" data-student="${esc(s.id)}" aria-label="Avaliação de ${esc(s.name)}"><span aria-hidden="true">📋</span>Avaliação</button>
+    <button class="btn shortcut" data-goto="progresso" data-student="${esc(s.id)}" aria-label="Gráficos de evolução de ${esc(s.name)}"><span aria-hidden="true">📈</span>Evolução</button>
     ${saveDbButton(s)}
   </div>`;
 }
 function profileShortcuts(st, active){
-  const item=(tab,icon,label)=>`<button class="btn shortcut ${active===tab?"active":""}" data-goto="${tab}" data-student="${st.id}" aria-label="${label} de ${esc(st.name)}" aria-current="${active===tab}"><span aria-hidden="true">${icon}</span>${label}</button>`;
+  const item=(tab,icon,label)=>`<button class="btn shortcut ${active===tab?"active":""}" data-goto="${tab}" data-student="${esc(st.id)}" aria-label="${label} de ${esc(st.name)}" aria-current="${active===tab}"><span aria-hidden="true">${icon}</span>${label}</button>`;
   return `<div class="student-shortcuts profile-shortcuts" role="navigation" aria-label="Perfil de ${esc(st.name)}">
     ${item("treino","🏋️","Treino")}${isTrainer()?item("avaliacao","📋","Avaliação"):""}${item("progresso","📈","Evolução")}${isTrainer()?saveDbButton(st):""}
   </div>`;
@@ -3737,7 +3895,7 @@ function bindShortcuts(){
     const irAvaliacaoAluno=!isTrainer() && b.dataset.goto==="avaliacao";
     currentTab=irAvaliacaoAluno?"progresso":b.dataset.goto; render();
     const alvo=irAvaliacaoAluno?document.querySelector("#avaliacaoAluno"):null;
-    if(alvo) alvo.scrollIntoView({behavior:"smooth",block:"start"}); else window.scrollTo(0,0);
+    if(alvo) (alvo.scrollIntoView&&alvo.scrollIntoView({behavior:"smooth",block:"start"})); else window.scrollTo(0,0);
   });
 }
 
@@ -3755,7 +3913,7 @@ function alunosAtencaoHtml(){
   const attention=[...attMap.values()];
   if(!attention.length) return "";
   return `<div class="card"><h2>Precisam de atenção</h2>
-    ${attention.map(({s:x,label})=>`<div class="list-item"><span>${esc(x.name)} <small class="muted">${esc(label)}</small></span><button class="btn small" data-open="${x.id}">Abrir</button></div>`).join("")}
+    ${attention.map(({s:x,label})=>`<div class="list-item"><span>${esc(x.name)} <small class="muted">${esc(label)}</small></span><button class="btn small" data-open="${esc(x.id)}">Abrir</button></div>`).join("")}
   </div>`;
 }
 function viewAlunos(){
@@ -3778,12 +3936,12 @@ function viewAlunos(){
 function studentRow(s){
   const saved=studentSaveState(s)==="salvo";
   return `<div class="list-item student-row" data-name="${esc(normExName(s.name))}">
-  <button class="student-main" data-open="${s.id}" aria-label="Ver planejamento de ${esc(s.name)}"><strong>${esc(s.name)}</strong><br><small class="muted">${esc(s.divisionName||"Sem divisão")}${planStartOf(s)?" · começo "+esc(dataBR2(planStartOf(s))):""}${s.dueDate?" · vence "+esc(dataBR2(s.dueDate)):""}</small><br>
+  <button class="student-main" data-open="${esc(s.id)}" aria-label="Ver planejamento de ${esc(s.name)}"><strong>${esc(s.name)}</strong><br><small class="muted">${esc(s.divisionName||"Sem divisão")}${planStartOf(s)?" · começo "+esc(dataBR2(planStartOf(s))):""}${s.dueDate?" · vence "+esc(dataBR2(s.dueDate)):""}</small><br>
   ${saved ? "" : s.syncState==="enviando" ? '<span class="sync-warn">⏳ salvando no banco…</span>' : '<span class="sync-warn">⚠️ toque em 💾 Salvar</span>'+((s.syncError||s.anamnesisSyncError)?'<br><small class="muted">'+esc(s.syncError||s.anamnesisSyncError)+'</small>':"")}
   </button>
   <span class="row student-actions">
-  <button class="btn small ${saved?"primary":""}" data-invite="${s.id}">📩 Enviar convite</button>
-  <details class="more-inline"><summary>Mais</summary><button class="btn small danger" data-del="${s.id}">Excluir aluno</button></details></span>
+  <button class="btn small ${saved?"primary":""}" data-invite="${esc(s.id)}">📩 Enviar convite</button>
+  <details class="more-inline"><summary>Mais</summary><button class="btn small danger" data-del="${esc(s.id)}">Excluir aluno</button></details></span>
   ${studentShortcuts(s)}</div>`;
 }
 function bindAlunos(){
@@ -3794,12 +3952,16 @@ function bindAlunos(){
     const att=[...document.querySelectorAll("h2")].find(h=>h.textContent.includes("Precisam de atenção"));
     if(att&&att.parentElement) att.parentElement.querySelectorAll(".list-item").forEach(i=>i.style.display=normExName(i.textContent).includes(q)?"":"none");};
   $("#addStudent").onclick=()=>{
-    const name=$("#newName").value.trim(); if(!name) return toast("Digite o nome do aluno");
+    if(window.__addingStudent) return; window.__addingStudent=true;
+    setTimeout(()=>window.__addingStudent=false,1500);
+    const name=$("#newName").value.trim().slice(0,80); if(!name){ window.__addingStudent=false; return toast("Digite o nome do aluno"); }
     const div=DB.divisions.find(d=>d.id===$("#newDivision").value);
     const st=ensurePlanDates(makeStudent(name, div||null)); applyLibraryVideos(st.days); DB.students.push(st); currentStudentId=st.id; selectedDayIdx=null; currentTab="treino"; save(); render(); syncStudent(st);
   };
   const copyBtn=$("#copyStudent");
   if(copyBtn) copyBtn.onclick=()=>{
+    if(window.__addingStudent) return; window.__addingStudent=true;
+    setTimeout(()=>window.__addingStudent=false,1500);
     const srcSel=$("#copySource");
     const src=(srcSel&&DB.students.find(x=>x.id===srcSel.value))||student(); if(!src) return;
     const name=$("#newName").value.trim()||("Cópia de "+src.name);
@@ -3819,20 +3981,20 @@ function bindAlunos(){
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
     const s=DB.students.find(x=>x.id===b.dataset.del); if(!s) return;
     if(!confirm("Excluir "+s.name+" e todos os registros?")) return;
-    b.disabled=true;
+    b.disabled=true; s.deleted=true; clearTimeout(syncSoonTimers[s.id]);
     try{
       if(sb&&trainerUser&&isUuid(s.remoteId)){
         const {error}=await sb.from("students").delete().eq("id",s.remoteId);
         if(error) throw error;
       }
-    }catch(e){ b.disabled=false; toast("⚠️ Não excluiu "+s.name+" no banco: "+traduzErroSync(e)); return; }
+    }catch(e){ s.deleted=false; b.disabled=false; toast("⚠️ Não excluiu "+s.name+" no banco: "+traduzErroSync(e)); return; }
     const wasCurrent=currentStudentId===s.id;
     DB.students=DB.students.filter(x=>x.id!==s.id);
-    ["logs","sessions","checkins","habits","comments","messages","assessments","photos"].forEach(k=>{
+    ["logs","sessions","checkins","habits","comments","messages","assessments","photos","posturalPhotos","posturalComments"].forEach(k=>{
       DB[k]=(DB[k]||[]).filter(x=>x.studentId!==s.id && x.studentCode!==s.code);
     });
     DB.deletedLogs=(DB.deletedLogs||[]).filter(x=>x.studentId!==s.id);
-    Object.keys(DB.extraSets||{}).forEach(k=>{ if(k.startsWith(s.id+"|")) delete DB.extraSets[k]; });
+    Object.keys(DB.extraSets||{}).forEach(k=>{ if(k.startsWith(s.id+":")) delete DB.extraSets[k]; });
     if(wasCurrent){ currentStudentId=DB.students[0]?.id||null; execState=null; }
     save(); render(); toast(s.name+" excluído.");
   });
@@ -3874,8 +4036,8 @@ async function syncDivisionTemplates(){
 function viewDivisoes(){
   return maisBackHtml()+studentPicker()+`<div class="card"><h2>Modelos de divisão</h2><p class="muted">Escolha o modelo e toque em Aplicar — os treinos do aluno ficam divididos pelos dias desse modelo.</p>
   ${DB.divisions.map(d=>`<div class="list-item"><span><strong>${esc(d.name)}</strong><br><small class="muted">${d.days.length} treinos: ${d.days.map(x=>esc(x.name)).join(" · ")}</small></span>
-    <span class="row" style="flex:0 0 auto"><button class="btn small" data-rename-div="${d.id}">Renomear</button>
-    <button class="btn small primary" data-apply-div="${d.id}">Aplicar</button></span></div>`).join("")}
+    <span class="row" style="flex:0 0 auto"><button class="btn small" data-rename-div="${esc(d.id)}">Renomear</button>
+    <button class="btn small primary" data-apply-div="${esc(d.id)}">Aplicar</button></span></div>`).join("")}
   </div>`;
 }
 function bindDivisoes(){
@@ -3920,10 +4082,10 @@ function bibliotecaListaHtml(){
       <div class="lib-main"><strong>${esc(x.name)}</strong>${x.syncState==="erro"?` <span class="sync-warn">⚠️ só neste aparelho</span>`:x.syncState==="pendente"?` <span class="muted">💾 pendente</span>`:""}<br>
       ${isDirectVideo(x.video)
         ? `<details class="more video-details"><summary>▶️ ${isGalleryVideo(x.video)?"Assistir vídeo da galeria":"Assistir vídeo"}</summary>${directVideoTag(x.video)}</details>`
-        : `<a class="video-link" href="${esc(x.video)}" target="_blank" rel="noopener">▶️ ${esc(x.video)}</a>`}</div>
+        : `<a class="video-link" href="${esc(safeHttpUrl(x.video))}" target="_blank" rel="noopener">▶️ ${esc(x.video)}</a>`}</div>
       <span class="row lib-actions">
-        <button class="btn small" data-lib-edit="${x.id}">✏️ Editar</button>
-        <button class="btn small danger" data-lib-del="${x.id}">Excluir</button>
+        <button class="btn small" data-lib-edit="${esc(x.id)}">✏️ Editar</button>
+        <button class="btn small danger" data-lib-del="${esc(x.id)}">Excluir</button>
       </span></div>`;
   });
   return html;
@@ -4019,7 +4181,9 @@ function bindBiblioteca(){
       if(!file || libUploading) return;
       const name=$("#libName").value.trim(), group=$("#libGroup").value;
       if(!name){ toast("Digite o nome do exercício antes de enviar o vídeo."); $("#libName").focus(); return; }
-      if(file.type && !/^video\//.test(file.type)){ toast("Escolha um vídeo da galeria (MP4 ou MOV)."); return; }
+      if(!file.size){ toast("⚠️ Esse vídeo está vazio (0 bytes). Escolha outro."); return; }
+      if(!/\.(mp4|mov|webm|m4v)$/i.test(file.name||"") || (file.type && !/^video\//.test(file.type))){
+        toast("⚠️ Formato não toca no app da aluna. Envie MP4, MOV, WebM ou M4V (ideal: 15–30s)."); return; }
       if(file.size>LIB_VIDEO_MAX_MB*1048576){ toast("⚠️ Vídeo com "+fmtMB(file.size)+" — o limite é "+LIB_VIDEO_MAX_MB+" MB. Grave um vídeo mais curto, só a execução, e tente de novo."); return; }
       const box=$("#libUploadBox"), status=$("#libUploadStatus");
       libUploading=true; formDirty=true;
@@ -4194,7 +4358,7 @@ function highestRegisteredSetToday(st,e){
   return idx.length?Math.max(...idx)+1:0;
 }
 function displayedSets(st,e){
-  return Math.max(1,(+e.sets||1)+extraSetsToday(st,e),highestRegisteredSetToday(st,e));
+  return Math.min(40,Math.max(1,Math.round(clampNum(e.sets,1,20,1))+Math.round(clampNum(extraSetsToday(st,e),0,17,0)),Math.round(clampNum(highestRegisteredSetToday(st,e),0,40,0))));
 }
 function alterarSeriesPrescritas(st,e,delta){
   if(!isTrainer()) return false;
@@ -4286,7 +4450,7 @@ function finishCopyWorkout(targetSt, showDay, msg){
   selectedDayIdx=Math.max(0, targetSt.days.findIndex(d=>d.id===showDay.id));
   const sheet=$("#dayMenuSheet"); if(sheet) sheet.remove();
   save(); render();
-  const c=$("#dayCard"); if(c) c.scrollIntoView({behavior:"smooth",block:"start"});
+  const c=$("#dayCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"}));
   toast(msg);
   syncStudent(targetSt,{silent:true}).then(ok=>{
     if(!ok) toast("⚠️ Cópia salva neste aparelho, mas não sincronizou: "+(targetSt.syncError||"toque em 💾 Salvar no aluno."));
@@ -4506,7 +4670,7 @@ function pdfTexto(s){
   return String(s??"").replace(/[—–]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'")
     .replace(/[✓✔]/g,"").replace(/[^\x20-\xFF]/g,"").replace(/\s+/g," ").trim();
 }
-function pdfLargura(t){ let w=0; for(const ch of t){ w+=/[iljtf.,:;|! ]/.test(ch)?0.32:/[MW@%]/.test(ch)?0.95:/[A-Z0-9]/.test(ch)?0.68:0.55; } return w; }
+function pdfLargura(t){ let w=0; for(const ch of t){ w+=/[iljtf.,:;|! ]/.test(ch)?0.32:/[MW@%]/.test(ch)?0.95:/m/.test(ch)?0.86:/w/.test(ch)?0.74:/[A-Z0-9]/.test(ch)?0.68:0.58; } return w; }
 function pdfQuebrar(texto,max){
   const palavras=pdfTexto(texto).split(" ").filter(Boolean); const linhas=[]; let atual="";
   for(const p of palavras){
@@ -4568,7 +4732,7 @@ function gerarPdfPlanejamento(st){
 }
 function nomeArquivoPdf(st){
   const base=pdfTexto(st.name).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9]+/g,"-").replace(/^-|-$/g,"").toLowerCase();
-  return "planejamento-"+(base||"aluno")+".pdf";
+  return "planejamento-"+(base||"aluno").slice(0,60)+".pdf";
 }
 function fecharPlanejamentoPdf(){
   const ov=$("#pdfOverlay"); if(ov) ov.remove();
@@ -4618,7 +4782,7 @@ function viewTreino(){
       Renove para liberar seu treino na hora.</p>
       ${payLinkFor(st)?`<a class="btn primary big pay-btn" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Pagar agora (Pix/cartão)</a>`:""}
       <p class="muted">Já pagou? Me chama no chat com o comprovante que eu libero.</p>
-      <button class="btn" data-goto="chat" data-student="${st.id}">💬 Falar com o Ruan</button>${whatsappGroupButtonHtml()}</div>`;
+      <button class="btn" data-goto="chat" data-student="${esc(st.id)}">💬 Falar com o Ruan</button>${whatsappGroupButtonHtml()}</div>`;
   }
   if(selectedDayIdx===null || selectedDayIdx<0 || selectedDayIdx>=st.days.length){
     const tid=todayDayId(st); const ti=st.days.findIndex(d=>d.id===tid);
@@ -4646,7 +4810,7 @@ function viewTreino(){
         <button class="btn big-action" id="editDivision">✏️ Editar / trocar divisão</button>
         <button class="btn big-action" id="editExercisesTop">✏️ Editar exercícios</button>
         ${st.days.length?`<button class="btn big-action" id="addDayTop">➕ Novo dia de treino</button>`:""}
-        <a class="btn big-action" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Planos e pagamentos</a>
+        ${payLinkFor(st)?`<a class="btn big-action" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Planos e pagamentos</a>`:""}
       </div>
     </details>`:""}
     ${profileShortcuts(st,"treino")}
@@ -4659,7 +4823,7 @@ function viewTreino(){
     </details>
     ${!isTrainer()?`<div class="row" style="margin-top:10px">
       <button class="btn" data-print-pdf>🖨️ PDF do planejamento</button>
-      <a class="btn" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Planos e pagamentos</a>
+      ${payLinkFor(st)?`<a class="btn" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Planos e pagamentos</a>`:""}
     </div>`:""}
   </div>
   ${isTrainer()&&planViewMode==="completo"&&st.days.length?viewPlanejamentoCompleto(st)
@@ -4674,7 +4838,7 @@ function viewTreino(){
   <div class="print-only">${planejamentoHtml(st)}</div>`;
 }
 function videoLinkRow(e){
-  const url=String(e.video||"").trim();
+  const url=safeHttpUrl(e.video);
   if(!url && !isTrainer()) return "";
   const linkHtml=url
     ? (isDirectVideo(url)
@@ -4687,9 +4851,9 @@ function videoLinkRow(e){
     </div>${isDirectVideo(url)?directVideoTag(url):""}</details>`;
 }
 function planExerciseRow(st,day,e,i){
-  return `<div class="ex plan-ex" data-ex="${e.id}" data-day-id="${day.id}">
+  return `<div class="ex plan-ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
-    ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${day.id}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
+    ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${esc(e.group)} · ${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s</p>
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
@@ -4713,7 +4877,7 @@ function viewPlanejamentoCompleto(st){
       const collapsed=collapsedPlanDays.has(planDayKey(st,d));
       const daySets=d.exercises.reduce((x,e)=>x+(+e.sets||0),0);
       const weekDays=st.week.includes(d.id)?WEEKDAYS.filter((w,wi)=>st.week[wi]===d.id).join(", "):"";
-      return `<section class="plan-day-section ${collapsed?"collapsed":"expanded"}" data-plan-day="${d.id}">
+      return `<section class="plan-day-section ${collapsed?"collapsed":"expanded"}" data-plan-day="${esc(d.id)}">
       <div class="row plan-day-head">
         <button class="btn small plan-day-toggle" data-toggle-plan-day="${di}" aria-expanded="${!collapsed}" aria-label="${collapsed?"Maximizar":"Minimizar"} ${esc(d.name)}">${collapsed?"▸ Maximizar":"▾ Minimizar"}</button>
         <span class="plan-day-num">${di+1}.</span>
@@ -4728,12 +4892,12 @@ function viewPlanejamentoCompleto(st){
 }
 function lastLog(studentId, exerciseName){
   return DB.logs.filter(l=>l.studentId===studentId && l.exerciseName===exerciseName && l.date!==todayISO())
-    .sort((a,b)=>a.date.localeCompare(b.date)).pop();
+    .filter(l=>validISODate(l.date)).sort((a,b)=>a.date.localeCompare(b.date)).pop();
 }
 function videoEmbed(url){
-  if(!url) return "";
+  url=safeHttpUrl(url); if(!url) return "";
   const yt=url.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)([\w-]{6,})/);
-  if(yt) return `<iframe class="video" src="https://www.youtube.com/embed/${yt[1]}" allowfullscreen loading="lazy"></iframe>`;
+  if(yt) return `<iframe class="video" title="Vídeo de execução" src="https://www.youtube.com/embed/${yt[1]}" allowfullscreen loading="lazy"></iframe>`;
   if(isDirectVideo(url)) return directVideoTag(url);
   return `<p><a href="${esc(url)}" target="_blank" rel="noopener">▶️ Assistir vídeo de execução</a></p>`;
 }
@@ -4742,9 +4906,9 @@ function exerciseCard(st,day,e,i){
   const todayLogs=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
   const vl=todayLogs.reduce((a,l)=>a+(+l.load||0)*(+l.reps||0),0);
   const allComments=commentsForExercise(st,e); const comments=allComments.slice(-3);
-  return `<div class="ex" data-ex="${e.id}" data-day-id="${day.id}">
+  return `<div class="ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
-    ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${day.id}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
+    ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s${last?` · última: ${last.load} kg × ${last.reps}`:""}${vl?` · volume load hoje: <strong>${vl} kg</strong>`:""}</p>
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
@@ -4770,7 +4934,7 @@ function exerciseCard(st,day,e,i){
 
 /* ---------- Modo execução: um exercício por vez (estilo limpo) ---------- */
 function execVideoHtml(e){
-  const url=e.video||"";
+  const url=safeHttpUrl(e.video);
   const yt=url.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)([\w-]{6,})/);
   if(yt) return `<button class="exec-video" data-exec-video="${yt[1]}" aria-label="Assistir vídeo de execução de ${esc(e.name)}">
     <img src="https://img.youtube.com/vi/${yt[1]}/hqdefault.jpg" alt="">
@@ -4882,7 +5046,7 @@ async function editarExercicioPrompt(st,e){
   e.reps=reps.trim()||e.reps;
   e.rest=Math.max(0,Math.min(600,parseInt(restRaw)||0));
   e.method=METHODS.includes(method.trim())?method.trim():(method.trim()||e.method);
-  e.video=video.trim();
+  e.video=safeHttpUrl(video); if(video.trim()&&!e.video) return toast("⚠️ Link de vídeo inválido — cole um link http/https completo.");
   save(); render();
   const ok=await syncStudent(st,{silent:true});
   toast(ok?"Exercício atualizado e salvo no banco ✓":"⚠️ Exercício atualizado só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."));
@@ -4958,7 +5122,7 @@ function bindExecucao(st,day){
     const abrir=optsPanel.classList.contains("hidden");
     optsPanel.classList.toggle("hidden",!abrir);
     optsBtn.setAttribute("aria-expanded",String(abrir));
-    if(abrir) optsPanel.scrollIntoView({behavior:"smooth",block:"nearest"});
+    if(abrir) (optsPanel.scrollIntoView&&optsPanel.scrollIntoView({behavior:"smooth",block:"nearest"}));
   };
   const askSwap=$("#execAskSwap");
   if(askSwap) askSwap.onclick=()=>{
@@ -5063,7 +5227,10 @@ function bindTreino(){
   const saveDatesTop=$("#savePlanDatesTop");
   if(saveDatesTop) saveDatesTop.onclick=async()=>{
     const b=billingOf(st);
-    b.startDate=$("#planStartTop").value; st.dueDate=$("#planDueTop").value;
+    const ini=$("#planStartTop").value, ven=$("#planDueTop").value;
+    if((ini&&!validISODate(ini))||(ven&&!validISODate(ven))) return toast("⚠️ Data inválida — confira começo e vencimento.");
+    if(ini&&ven&&ini>ven) return toast("⚠️ Começo do plano depois do vencimento — confira as datas.");
+    b.startDate=ini; st.dueDate=ven;
     save(); formDirty=false; render();
     const ok=await syncStudent(st,{silent:true});
     toast(ok?"💳 Datas do plano de "+st.name+" salvas no banco.":"⚠️ Datas salvas só neste aparelho: "+(st.billingSyncError||st.syncError||"toque em 💾 Salvar."));
@@ -5079,7 +5246,7 @@ function bindTreino(){
   const irDivisoes=()=>{currentTab="divisoes";render();window.scrollTo(0,0);};
   const editDivision=$("#editDivision"); if(editDivision) editDivision.onclick=irDivisoes;
   const emptyDivision=$("#emptyDivision"); if(emptyDivision) emptyDivision.onclick=irDivisoes;
-  document.querySelectorAll("[data-day-chip]").forEach(b=>b.onclick=()=>{selectedDayIdx=+b.dataset.dayChip;render();const c=$("#dayCard"); if(c) c.scrollIntoView({behavior:"smooth",block:"start"});});
+  document.querySelectorAll("[data-day-chip]").forEach(b=>b.onclick=()=>{selectedDayIdx=+b.dataset.dayChip;render();const c=$("#dayCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"}));});
   /* ⋮ de cada treino/dia: lista de dias, topo do dia e Planejamento completo */
   document.querySelectorAll("[data-day-menu-idx]").forEach(b=>b.onclick=ev=>{
     ev.stopPropagation();
@@ -5089,11 +5256,11 @@ function bindTreino(){
   const inviteTop=$("#inviteStudentTop"); if(inviteTop) inviteTop.onclick=()=>enviarConvite(st);
   const editTop=$("#editExercisesTop"); if(editTop) editTop.onclick=()=>{
     if(!st.days.length){ toast("Primeiro escolha uma divisão ou crie um dia de treino."); return; }
-    const c=$("#dayCard")||$("#planFullCard"); if(c) c.scrollIntoView({behavior:"smooth",block:"start"});
+    const c=$("#dayCard")||$("#planFullCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"}));
     toast("Toque em ⋮ ao lado do exercício: sequência, descanso, substituir e editar.");
   };
   const modeDia=$("#planModeDia"); if(modeDia) modeDia.onclick=()=>{planViewMode="dia";render();};
-  const modeCompleto=$("#planModeCompleto"); if(modeCompleto) modeCompleto.onclick=()=>{planViewMode="completo";render();const c=$("#planFullCard"); if(c) c.scrollIntoView({behavior:"smooth",block:"start"});};
+  const modeCompleto=$("#planModeCompleto"); if(modeCompleto) modeCompleto.onclick=()=>{planViewMode="completo";render();const c=$("#planFullCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"}));};
   const acrescentarExercicioEm=async(targetDay)=>{
     const name=prompt("Nome do exercício:"); if(!name||!name.trim()) return;
     const group=prompt("Grupamento ("+GROUPS.join(", ")+")","Quadríceps"); if(group===null) return;
@@ -5107,7 +5274,7 @@ function bindTreino(){
     novo.reps=reps.trim()||"8-12";
     novo.rest=Math.max(0,Math.min(600,parseInt(restRaw)||0));
     novo.method=METHODS.includes(method.trim())?method.trim():(method.trim()||"Séries fixas");
-    novo.video=video.trim();
+    novo.video=safeHttpUrl(video); if(video.trim()&&!novo.video) return toast("⚠️ Link de vídeo inválido — cole um link http/https completo.");
     targetDay.exercises.push(novo); save(); render();
     const ok=await syncStudent(st,{silent:true});
     toast(ok?"Exercício acrescentado e salvo ✓":"⚠️ Exercício acrescentado só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."));
@@ -5253,7 +5420,7 @@ function bindTreino(){
         if(abrir){
           optPanel.classList.remove("hidden");
           optBtn.setAttribute("aria-expanded","true");
-          optPanel.scrollIntoView({behavior:"smooth",block:"nearest"});
+          (optPanel.scrollIntoView&&optPanel.scrollIntoView({behavior:"smooth",block:"nearest"}));
         }
       };
     }
@@ -5424,15 +5591,15 @@ function fmtChatTime(iso){
   return hoje ? hora : d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+" "+hora;
 }
 function viewChat(){
-  const st=student(); if(!st) return `<div class="card">Nenhum aluno.</div>`;
+  const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const msgs=chatMessagesFor(st);
   const mySender=isTrainer()?"trainer":"student";
   const convList=isTrainer()?`<div class="chat-list">${DB.students.map(s=>{
       const ms=chatMessagesFor(s); const last=ms[ms.length-1];
       const unread=ms.filter(m=>m.sender==="student"&&!m.readAt).length;
-      return `<button class="btn chat-conv ${s.id===st.id?"active":""}" data-chat-open="${s.id}">
+      return `<button class="btn chat-conv ${s.id===st.id?"active":""}" data-chat-open="${esc(s.id)}">
         <span class="chat-conv-main"><strong>${esc(s.name)}</strong>
-        <small>${last?esc(last.body.slice(0,60)):"Sem mensagens"}</small></span>
+        <small>${last?esc(String(last.body||"").slice(0,60)):"Sem mensagens"}</small></span>
         ${unread?`<span class="chat-badge">${unread}</span>`:""}
         ${last?`<small class="muted">${fmtChatTime(last.createdAt)}</small>`:""}</button>`;
     }).join("")}</div>`:"";
@@ -5512,7 +5679,7 @@ function evolutionSummaryHtml(st){
       <div class="kpi"><b>${last.weight?fmt1(last.weight)+" kg":"-"}</b>peso · ${dataBR(last.date)}</div>
     </div>
     ${isTrainer()?`<div class="student-shortcuts">
-      <button class="btn shortcut" data-goto="avaliacao" data-student="${st.id}"><span aria-hidden="true">📋</span>Avaliação</button>
+      <button class="btn shortcut" data-goto="avaliacao" data-student="${esc(st.id)}"><span aria-hidden="true">📋</span>Avaliação</button>
     </div>`:""}</div>`;
 }
 function bodyChartsHtml(st){
@@ -5566,7 +5733,7 @@ function exerciseSeries(st,name){
 function openExerciseEvolution(name){
   progressoExercicio=name; execState=null; currentTab="progresso"; render();
   const c=document.querySelector("#exEvolutionCard");
-  if(c) c.scrollIntoView({behavior:"smooth",block:"start"}); else window.scrollTo(0,0);
+  if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"})); else window.scrollTo(0,0);
 }
 function bindEvoButtons(){
   document.querySelectorAll("[data-evo-ex]").forEach(b=>b.onclick=()=>openExerciseEvolution(b.dataset.evoEx));
@@ -5632,13 +5799,13 @@ function lineChart(canvas, labels, values){
 /* Progresso */
 function weekKey(dateStr){ const d=new Date(dateStr+"T12:00"); const dow=(d.getDay()+6)%7; d.setDate(d.getDate()-dow); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function viewProgresso(){
-  const st=student(); if(!st) return `<div class="card">Nenhum aluno.</div>`;
+  const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const logs=DB.logs.filter(l=>l.studentId===st.id);
   const sessions=DB.sessions.filter(s=>s.studentId===st.id);
   const thisWeek=weekKey(todayISO());
-  const vlWeek=logs.filter(l=>weekKey(l.date)===thisWeek).reduce((a,l)=>a+l.load*l.reps,0);
+  const vlWeek=logs.filter(l=>weekKey(l.date)===thisWeek).reduce((a,l)=>a+(+l.load||0)*(+l.reps||0),0);
   const setsWeek=logs.filter(l=>weekKey(l.date)===thisWeek).length;
-  const byGroup={}; logs.forEach(l=>byGroup[l.group]=(byGroup[l.group]||0)+l.load*l.reps);
+  const byGroup={}; logs.forEach(l=>byGroup[l.group]=(byGroup[l.group]||0)+(+l.load||0)*(+l.reps||0));
   return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+exerciseEvolutionHtml(st)+photosCardHtml(st)+bodyChartsHtml(st)+`<div class="grid">
     <div class="kpi"><b>${sessions.length}</b>treinos</div>
     <div class="kpi"><b>${setsWeek}</b>séries na semana</div>
@@ -5646,7 +5813,7 @@ function viewProgresso(){
   <div class="card"><h2>Volume load por semana</h2><canvas class="chart" id="chartWeek"></canvas></div>
   <details class="card section"><summary>Por grupamento</summary><canvas class="chart" id="chartGroup"></canvas>
   <table>${Object.entries(byGroup).sort((a,b)=>b[1]-a[1]).map(([g,v])=>`<tr><td>${esc(g)}</td><td><strong>${v.toLocaleString("pt-BR")} kg</strong></td></tr>`).join("")||'<tr><td class="muted">Registre séries para ver os gráficos.</td></tr>'}</table></details>
-  <details class="card section"><summary>Histórico</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${s.date.split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado ainda.</p>'}</details>`
+  <details class="card section"><summary>Histórico</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado ainda.</p>'}</details>`
   +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2><p class="muted">Anamnese e avaliações registradas pelo Ruan — tudo aqui na Evolução.</p></div>${viewAvaliacao({embedded:true})}</div>`:"");
 }
 function barChart(canvas, labels, values){
@@ -5673,7 +5840,7 @@ function drawCharts(){
   const byWeek={}; logs.forEach(l=>{const k=weekKey(l.date);byWeek[k]=(byWeek[k]||0)+l.load*l.reps;});
   const weeks=Object.keys(byWeek).sort().slice(-8);
   barChart($("#chartWeek"), weeks.map(k=>k.slice(5).split("-").reverse().join("/")), weeks.map(k=>byWeek[k]));
-  const byGroup={}; logs.forEach(l=>byGroup[l.group]=(byGroup[l.group]||0)+l.load*l.reps);
+  const byGroup={}; logs.forEach(l=>byGroup[l.group]=(byGroup[l.group]||0)+(+l.load||0)*(+l.reps||0));
   const groups=Object.entries(byGroup).sort((a,b)=>b[1]-a[1]).slice(0,7);
   barChart($("#chartGroup"), groups.map(g=>g[0]), groups.map(g=>g[1]));
   const pts=bodySeries(st);
@@ -5686,7 +5853,7 @@ function drawCharts(){
   drawBody("#chartCintura","waist");
   const evoSel=$("#evoExerciseSel");
   if(evoSel) evoSel.onchange=()=>{ progressoExercicio=evoSel.value; render();
-    const c=$("#exEvolutionCard"); if(c) c.scrollIntoView({behavior:"smooth",block:"start"}); };
+    const c=$("#exEvolutionCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"})); };
   if(progressoExercicio){
     const serie=exerciseSeries(st,progressoExercicio);
     const labels=serie.map(d=>dataBR(d.date).slice(0,5));
@@ -5822,7 +5989,7 @@ function evalResult(d){
 }
 function viewAvaliacao(opts){
   opts=opts||{};
-  const st=student(); if(!st) return `<div class="card">Nenhum aluno.</div>`;
+  const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const an=anamnesisOf(st);
   const trainer=isTrainer();
   const fields=ANAM_FIELDS.filter(([k])=>trainer || ANAM_STUDENT_KEYS.includes(k));
@@ -5899,7 +6066,7 @@ function viewAvaliacao(opts){
         ${x.folds&&Object.keys(x.folds).length?`<p class="muted">Dobras (mm): ${Object.entries(x.folds).map(([k,v])=>`${FOLD_LABELS[k]||k} ${fmt1(v)}`).join(" · ")}</p>`:""}
         ${x.circ&&Object.keys(x.circ).length?`<p class="muted">Perímetros (cm): ${Object.keys(x.circ).filter(k=>x.circ[k]).sort((a,b)=>(CIRC_ORDER.indexOf(a)+1||99)-(CIRC_ORDER.indexOf(b)+1||99)).map(k=>`${CIRC_LABELS[k]||k} ${fmt1(x.circ[k])}${k==="cintura"?fmtDelta(dWaist," cm"):""}`).join(" · ")}</p>`:""}
         ${x.notes?`<p>${esc(x.notes)}</p>`:""}
-        ${trainer?`<button class="btn small danger" data-del-assessment="${x.id}">Excluir avaliação</button>`:""}
+        ${trainer?`<button class="btn small danger" data-del-assessment="${esc(x.id)}">Excluir avaliação</button>`:""}
       </details>`;
     }).join("")}
   </div>`;
@@ -5977,7 +6144,10 @@ function bindAvaliacao(opts){
   const saveAnam=$("#saveAnamFull");
   if(saveAnam) saveAnam.onclick=async ()=>{
     const an=anamnesisOf(st);
-    ANAM_FIELDS.forEach(([k])=>{ const el=$("#anam_"+k); if(el) an[k]=el.value.trim(); });
+    const nascEl=$("#anam_nascimento");
+    if(nascEl && nascEl.value && (!validISODate(nascEl.value)||nascEl.value>todayISO()))
+      return toast("⚠️ Data de nascimento inválida ou no futuro — confira.");
+    ANAM_FIELDS.forEach(([k])=>{ const el=$("#anam_"+k); if(el) an[k]=el.value.trim().slice(0,2000); });
     st.goal=an.objetivo||""; st.restrictions=an.lesoes||"";
     evalDraft=null; save();
     if(isTrainer()){
@@ -6011,14 +6181,19 @@ function bindAvaliacao(opts){
   const saveBtn=$("#saveAssessment");
   if(saveBtn) saveBtn.onclick=async ()=>{
     if(d.sex!=="M"&&d.sex!=="F") return toast("⚠️ Selecione o sexo para o cálculo do Pollock (fica salvo na anamnese).");
-    if(d.age!==null&&d.age!==""&&!(+d.age>=5&&+d.age<=100)) return toast("⚠️ Idade inválida (5 a 100 anos).");
+    if(!validISODate(d.date)||d.date>todayISO()) return toast("⚠️ Data da avaliação inválida ou no futuro — confira.");
+    if(d.age!==null&&d.age!==""&&!(Number.isInteger(+d.age)&&+d.age>=5&&+d.age<=100)) return toast("⚠️ Idade inválida (anos inteiros, 5 a 100).");
+    if(d.weight===null||d.weight===""||!(+d.weight>0)) return toast("⚠️ Informe o peso para salvar a avaliação.");
     if(d.weight!==null&&d.weight!==""&&!(+d.weight>0&&+d.weight<=500)) return toast("⚠️ Peso inválido.");
     if(d.height!==null&&d.height!==""&&!(+d.height>=50&&+d.height<=260)) return toast("⚠️ Altura inválida (cm).");
     const foldKeys=POLLOCK_FOLDS[d.protocol][d.sex];
     const allowedFolds=new Set([...foldKeys,...PHOTO_FOLDS]);
     const folds={}; Object.entries(d.folds).forEach(([k,v])=>{ if(allowedFolds.has(k)&&v!==null&&v!==""&&+v>0) folds[k]=+v; });
     if(Object.values(folds).some(v=>v<2||v>60)) return toast("⚠️ Dobra fora da faixa (2 a 60 mm). Confira se não digitou 150 em vez de 15,0.");
-    const circ={}; CIRC_FIELDS.forEach(([k])=>{ const v=d.circ[k]; if(v!==null&&v!==undefined&&v!==""&&+v>0) circ[k]=+v; });
+    const circ={}; let circNegativo=false;
+    CIRC_FIELDS.forEach(([k])=>{ const v=d.circ[k];
+      if(v!==null&&v!==undefined&&v!==""){ if(!(+v>0)) circNegativo=true; else circ[k]=+v; } });
+    if(circNegativo) return toast("⚠️ Perímetro inválido (zero ou negativo) — confira ou deixe vazio.");
     if(Object.values(circ).some(v=>v<10||v>300)) return toast("⚠️ Perímetro fora da faixa (10 a 300 cm).");
     const res=evalResult({...d,folds});
     const pollockFilled=foldKeys.filter(k=>folds[k]).length;
@@ -6063,6 +6238,7 @@ function bindAvaliacao(opts){
 /* Acompanhamento */
 function cyclePhase(st){
   if(!st.cycleStart) return "";
+  if(!validISODate(st.cycleStart)) return "Data do ciclo inválida — confira o primeiro dia da última menstruação.";
   const dias=Math.floor((new Date(todayISO()+"T12:00")-new Date(st.cycleStart+"T12:00"))/86400000);
   if(dias<0) return "Data do ciclo no futuro — confira o primeiro dia da última menstruação.";
   if(dias>45) return "Ciclo desatualizado (há "+dias+" dias) — atualize o primeiro dia da última menstruação.";
@@ -6072,7 +6248,7 @@ function cyclePhase(st){
   return `Dia ${day} do ciclo · fase ${phase} — ${tip}.`;
 }
 function viewAcomp(){
-  const st=student(); if(!st) return `<div class="card">Nenhum aluno.</div>`;
+  const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const ckHoje=(DB.checkins||[]).find(c=>c.studentId===st.id && c.date===todayISO())||{};
   const habHoje=(DB.habits||[]).find(h=>h.studentId===st.id && h.date===todayISO())||{};
   const val=v=>(v===null||v===undefined)?"":esc(v);
@@ -6092,7 +6268,7 @@ function viewAcomp(){
     </div>
     <button class="btn primary" id="saveCheckin">Salvar check-in</button>
     ${ckHoje.syncState==="erro"?`<p class="sync-warn">⚠️ Check-in de hoje só neste aparelho: ${esc(ckHoje.syncError||"será reenviado ao reabrir o app.")}</p>`:""}
-    <table>${(DB.checkins||[]).filter(c=>c.studentId===st.id).slice(-6).reverse().map(c=>`<tr><td>${c.date.split("-").reverse().join("/")}</td><td>${c.energy?esc(energyLabel(c.energy)):"-"}</td><td>dor muscular ${c.pain??"-"}/5</td><td>dor articular ${c.joint??"-"}/5</td><td>sono ${c.sleep??"-"}/5</td><td>${c.syncState==="erro"?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`).join("")}</table>
+    <table>${(DB.checkins||[]).filter(c=>c.studentId===st.id).slice(-6).reverse().map(c=>`<tr><td>${dataBR2(c.date)}</td><td>${c.energy?esc(energyLabel(c.energy)):"-"}</td><td>dor muscular ${esc(c.pain??"-")}/5</td><td>dor articular ${c.joint??"-"}/5</td><td>sono ${c.sleep??"-"}/5</td><td>${c.syncState==="erro"?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`).join("")}</table>
   </details>
   <details class="card section"><summary>Ciclo, cardio e hábitos</summary>
     <label>Primeiro dia da última menstruação<input id="cycleStart" type="date" value="${esc(st.cycleStart)}"></label>
@@ -6105,7 +6281,7 @@ function viewAcomp(){
     </div>
     <button class="btn primary" id="saveHabits">Salvar hoje</button>
     ${habHoje.syncState==="erro"||st.cycleSyncState==="erro"?`<p class="sync-warn">⚠️ Hábitos/ciclo de hoje só neste aparelho: ${esc(habHoje.syncError||st.cycleSyncError||"será reenviado ao reabrir o app.")}</p>`:""}
-    <table>${(DB.habits||[]).filter(h=>h.studentId===st.id).slice(-7).reverse().map(h=>`<tr><td>${h.date.split("-").reverse().join("/")}</td><td>cardio ${h.cardio??"-"} min</td><td>${h.steps??"-"} passos</td><td>água ${h.water??"-"}</td><td>sono ${h.sleepH??"-"}h</td></tr>`).join("")}</table>
+    <table>${(DB.habits||[]).filter(h=>h.studentId===st.id).slice(-7).reverse().map(h=>`<tr><td>${dataBR2(h.date)}</td><td>cardio ${h.cardio??"-"} min</td><td>${h.steps??"-"} passos</td><td>água ${h.water??"-"}</td><td>sono ${h.sleepH??"-"}h</td></tr>`).join("")}</table>
   </details>
   ${photosCardHtml(st)}`;
 }
@@ -6125,15 +6301,13 @@ function bindAcomp(){
   $("#saveCheckin").onclick=async()=>{
     const v=id=>{const x=$(id).value;return x===""?null:+x;};
     DB.checkins=DB.checkins||[];
-    /* Um check-in por dia: salvar de novo atualiza o de hoje (campo
-       vazio mantém o que já estava), sem duplicar na tela nem no banco. */
-    let c=DB.checkins.find(x=>x.studentId===st.id && x.date===todayISO());
-    if(!c){ c={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO()}; DB.checkins.push(c); }
     const novo={energy:v("#ckEnergy"),pain:v("#ckPain"),joint:v("#ckJoint"),sleep:v("#ckSleep")};
-    const faixa=(x,min,max)=>x===null||(x>=min&&x<=max);
+    const faixa=(x,min,max)=>x===null||(Number.isInteger(x)&&x>=min&&x<=max);
     if(!faixa(novo.energy,1,5)||!faixa(novo.pain,1,5)||!faixa(novo.joint,1,5)||!faixa(novo.sleep,1,5))
       return toast("⚠️ Confira os valores: estado, dor e sono de 1 a 5.");
     if(Object.values(novo).every(x=>x===null)) return toast("Preencha pelo menos um campo do check-in.");
+    let c=DB.checkins.find(x=>x.studentId===st.id && x.date===todayISO());
+    if(!c){ c={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO()}; DB.checkins.push(c); }
     /* Só estado/dor/sono mudam aqui; medidas antigas ficam intactas. */
     CHECKIN_FORM_FIELDS.forEach(f=>{ c[f]=novo[f]; }); // campo limpo apaga de verdade
     c.studentCode=st.code; c.syncState=HAS_REMOTE?"pendente":"ok"; c.syncError="";
@@ -6144,18 +6318,19 @@ function bindAcomp(){
     render();
   };
   $("#saveHabits").onclick=async()=>{
-    st.cycleStart=$("#cycleStart").value;
-    st.cycleSyncState=HAS_REMOTE?"pendente":"ok"; st.cycleSyncError="";
+    const cycleVal=$("#cycleStart").value;
     const v=id=>{const x=$(id).value;return x===""?null:+x;};
     DB.habits=DB.habits||[];
+    const novo={cardio:v("#habCardio"),steps:v("#habSteps"),water:v("#habWater"),sleepH:v("#habSleepH")};
+    const faixa=(x,min,max,int)=>x===null||(x>=min&&x<=max&&(!int||Number.isInteger(x)));
+    if(!faixa(novo.cardio,0,1440,true)||!faixa(novo.steps,0,200000,true)||!faixa(novo.water,0,50,false)||!faixa(novo.sleepH,0,24,false))
+      return toast("⚠️ Confira os hábitos: cardio/passos inteiros e valores dentro da faixa.");
+    if(cycleVal && (!validISODate(cycleVal)||cycleVal>todayISO())) return toast("⚠️ Data do ciclo inválida ou no futuro — confira.");
+    if(Object.values(novo).every(x=>x===null) && !cycleVal) return toast("Preencha pelo menos um hábito ou a data do ciclo.");
+    st.cycleStart=cycleVal;
+    st.cycleSyncState=HAS_REMOTE?"pendente":"ok"; st.cycleSyncError="";
     let h=DB.habits.find(x=>x.studentId===st.id && x.date===todayISO());
     if(!h){ h={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO()}; DB.habits.push(h); }
-    const novo={cardio:v("#habCardio"),steps:v("#habSteps"),water:v("#habWater"),sleepH:v("#habSleepH")};
-    const faixa=(x,min,max)=>x===null||(x>=min&&x<=max);
-    if(!faixa(novo.cardio,0,1440)||!faixa(novo.steps,0,200000)||!faixa(novo.water,0,50)||!faixa(novo.sleepH,0,24))
-      return toast("⚠️ Confira os hábitos: valores não podem ser negativos.");
-    if(st.cycleStart && st.cycleStart>todayISO()) return toast("⚠️ Data do ciclo no futuro — confira.");
-    if(Object.values(novo).every(x=>x===null) && !st.cycleStart) return toast("Preencha pelo menos um hábito ou a data do ciclo.");
     HABIT_FIELDS.forEach(f=>{ h[f]=novo[f]; });
     h.studentCode=st.code; h.syncState=HAS_REMOTE?"pendente":"ok"; h.syncError="";
     save(); render();
@@ -6230,6 +6405,8 @@ async function restaurarSessaoOuConvite(){
 }
 bootStarted=true;
 restaurarSessaoOuConvite();
+
+
 </script>
 <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
