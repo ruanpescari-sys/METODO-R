@@ -271,10 +271,14 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .compare-grid.single{grid-template-columns:minmax(0,320px)}
 .compare-fig{margin:0;position:relative}
 .compare-fig img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:14px;display:block}
-.compare-fig figcaption{text-align:center;margin-top:6px;color:var(--muted,#a9b8cc)}
+.compare-fig figcaption{text-align:center;margin-top:6px;color:var(--text);font-weight:700}
+.photo-date{color:var(--text);font-weight:700;text-align:center;margin-top:4px}
 .compare-tag{position:absolute;top:8px;left:8px;background:rgba(11,31,58,.85);color:#ffd166;
   padding:3px 10px;border-radius:999px;font-size:.8rem;font-weight:700}
 .photo-add label{flex:1}
+.photo-add{align-items:end}
+.photo-gallery-btn{display:flex;align-items:center;justify-content:center;text-align:center;min-height:48px;margin:0;cursor:pointer}
+.photo-file-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 .photo-thumb{padding:0;border:2px solid transparent;border-radius:12px;overflow:hidden;background:none;cursor:pointer}
 .photo-thumb.selected{border-color:#d4af37}
 .photo-thumb img{display:block;width:100%}
@@ -480,6 +484,32 @@ body.pdf-open{overflow:hidden}
 .mais-back{margin:0 0 10px}
 
 .exec-finish-wrap{display:flex;flex-direction:column;gap:8px;flex:1}.exec-finish-wrap input{width:100%}
+
+/* Avaliação postural: 4 fotos, linhas amarelas arrastáveis, laudo */
+.postural-link-card .postural-open-btn{width:100%;min-height:56px;font-size:1.05rem}
+.postural-toolbar{align-items:center;margin:10px 0}
+.postural-toolbar .muted{flex:1}
+.postural-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:10px}
+.postural-position{border:1px solid var(--line);border-radius:14px;padding:12px;background:#0f2138}
+.postural-position h3{margin:0 0 8px;color:var(--gold)}
+.postural-stage{position:relative;border-radius:14px;overflow:hidden;background:#000;touch-action:none}
+.postural-stage img{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;user-select:none;-webkit-user-drag:none}
+.postural-empty{border:1px dashed var(--line);border-radius:14px;padding:34px 12px;text-align:center;color:var(--muted)}
+.postural-line{position:absolute;background:#ffd60a;box-shadow:0 0 0 1px rgba(0,0,0,.55),0 0 8px rgba(255,214,10,.8);cursor:grab;touch-action:none;z-index:2}
+.postural-line.vertical{top:0;bottom:0;width:3px;transform:translateX(-50%)}
+.postural-line.horizontal{left:0;right:0;height:3px;transform:translateY(-50%)}
+.postural-line::after{content:"";position:absolute;inset:-14px}
+.postural-line.selected{background:#fff200;box-shadow:0 0 0 2px #0b1f3a,0 0 12px rgba(255,242,0,.95)}
+.postural-line:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.postural-history{display:flex;gap:8px;overflow-x:auto;margin:8px 0;padding-bottom:2px}
+.postural-history .photo-thumb{flex:0 0 76px;color:var(--text);font-size:.72rem;font-weight:700}
+.postural-history .photo-thumb img{width:76px;height:76px;object-fit:cover}
+.postural-actions{margin-top:8px}
+.postural-laudo{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.postural-laudo h4{margin:0 0 8px}
+.postural-comment{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;background:#0d1d33}
+.postural-comment p{margin:0 0 4px;white-space:pre-wrap}
+.postural-comment-actions{margin-top:8px}
 </style>
 </head>
 <body>
@@ -730,7 +760,7 @@ initSupabase();
 function seed(){
   const divs = divisionTemplates();
   const student = makeStudent("Aluna exemplo", divs[8]); student.demo=true;
-  return {divisions:divs, students:[student], logs:[], checkins:[], photos:[], habits:[], comments:[], sessions:[], messages:[], assessments:[], videoLibrary:[], extraSets:{}, settings:{whatsappGroupUrl:"",whatsappGroupDisabled:false}};
+  return {divisions:divs, students:[student], logs:[], checkins:[], photos:[], posturalPhotos:[], posturalComments:[], habits:[], comments:[], sessions:[], messages:[], assessments:[], videoLibrary:[], extraSets:{}, settings:{whatsappGroupUrl:"",whatsappGroupDisabled:false}};
 }
 function makeStudent(name, division){
   const days = division ? JSON.parse(JSON.stringify(division.days)) : [];
@@ -741,7 +771,7 @@ function makeStudent(name, division){
 }
 function normalizeDb(db){
   db=db&&typeof db==="object"?db:{};
-  ["students","logs","checkins","photos","habits","comments","sessions","messages","assessments","videoLibrary"].forEach(k=>{ if(!Array.isArray(db[k])) db[k]=[]; });
+  ["students","logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","videoLibrary"].forEach(k=>{ if(!Array.isArray(db[k])) db[k]=[]; });
   if(!Array.isArray(db.divisions)||!db.divisions.length) db.divisions=divisionTemplates();
   db.extraSets=db.extraSets&&typeof db.extraSets==="object"?db.extraSets:{};
   db.settings=Object.assign({whatsappGroupUrl:"",whatsappGroupDisabled:false,ownerId:"",studentCode:""},db.settings||{});
@@ -767,6 +797,7 @@ function save(){
   try{
     const clone=JSON.parse(JSON.stringify(DB));
     (clone.photos||[]).forEach(ph=>{ if(ph.syncState==="ok"||ph.remoteId) ph.dataUrl=""; }); // foto no banco nao ocupa o aparelho
+    (clone.posturalPhotos||[]).forEach(ph=>{ if(ph.syncState==="ok"||ph.remoteId) ph.dataUrl=""; });
     localStorage.setItem("metodoRextermo", JSON.stringify(clone));
   }catch(e){
     if(!saveQuotaWarned){ saveQuotaWarned=true; try{ toast("⚠️ Memória do aparelho cheia: não consegui guardar a cópia local. O que sincroniza continua indo para o banco."); }catch(_){} }
@@ -1247,6 +1278,10 @@ function pendingAssessmentsOf(st){
   return (DB.assessments||[]).filter(x=>(x.studentId===st.id || (x.studentCode && x.studentCode===st.code))
     && (!isUuid(x.remoteId) || x.syncState==="erro" || x.syncState==="pendente"));
 }
+function pendingPosturalOf(st){
+  return (DB.posturalPhotos||[]).filter(x=>(x.studentId===st.id || (x.studentCode && x.studentCode===st.code))
+    && (!isUuid(x.remoteId) || x.syncState==="erro" || x.syncState==="pendente"));
+}
 function pendingPhotosOf(st){
   return (DB.photos||[]).filter(x=>(x.studentId===st.id || (x.studentCode && x.studentCode===st.code))
     && (!isUuid(x.remoteId) || x.syncState==="erro" || x.syncState==="pendente"));
@@ -1256,8 +1291,9 @@ function studentSaveState(st){
   if(st.syncState==="enviando") return "enviando";
   const pending=pendingAssessmentsOf(st);
   const pendingPhotos=pendingPhotosOf(st);
-  if(st.syncState==="erro" || st.anamnesisSyncError || st.billingSyncError || pending.some(x=>x.syncState==="erro") || pendingPhotos.some(x=>x.syncState==="erro")) return "erro";
-  if(!isUuid(st.remoteId) || pending.length || pendingPhotos.length) return "pendente";
+  const pendingPostural=pendingPosturalOf(st);
+  if(st.syncState==="erro" || st.anamnesisSyncError || st.billingSyncError || pending.some(x=>x.syncState==="erro") || pendingPhotos.some(x=>x.syncState==="erro") || pendingPostural.some(x=>x.syncState==="erro")) return "erro";
+  if(!isUuid(st.remoteId) || pending.length || pendingPhotos.length || pendingPostural.length) return "pendente";
   if(typeof pendingCommentsOf==="function" && pendingCommentsOf(st).length) return "pendente";
   if(!st.syncedHash || st.syncedHash!==studentFingerprint(st)) return "pendente";
   return "salvo";
@@ -1278,6 +1314,11 @@ async function saveStudentToDb(st){
   for(const x of pendingPhotosOf(st)){
     const ok=await syncPhoto(st,x,{silent:true});
     if(!ok){ failedPhotos++; if(!firstPhotoError) firstPhotoError=x.syncError||""; }
+  }
+  let failedPostural=0, firstPosturalError="";
+  for(const x of pendingPosturalOf(st)){
+    const ok=await syncPosturalPhoto(st,x,{silent:true});
+    if(!ok){ failedPostural++; if(!firstPosturalError) firstPosturalError=x.syncError||""; }
   }
   let failedComments=0, firstCommentError="";
   enrichPendingCommentNames([st]);
@@ -1304,6 +1345,10 @@ async function saveStudentToDb(st){
   }
   if(failedComments){
     toast("⚠️ "+st.name+": treino salvo, mas "+failedComments+" comentário(s) não enviaram"+(firstCommentError?": "+firstCommentError:"."));
+    return false;
+  }
+  if(failedPostural){
+    toast("⚠️ "+st.name+": treino salvo, mas "+failedPostural+" foto(s) postural(is) não salvaram"+(firstPosturalError?": "+firstPosturalError:"."));
     return false;
   }
   toast("✅ "+st.name+" salvo no banco.");
@@ -1440,6 +1485,7 @@ async function loadRemoteStudents(){
       .concat(pendingLocalPhotos.map(x=>({...x, studentId:(DB.students.find(y=>y.code===x.studentCode)||{}).id||x.studentId})));
   }
   save();
+  await refreshPosturalAll(ids, localIdByRemote);
   await loadVideoLibrary();
   await syncPendingStudents();
   await retryPendingComments();
@@ -2228,6 +2274,7 @@ function refreshStudentBundle(st){
   }));
   seguro(refreshStudentAssessments(st));
   seguro(refreshPhotos(st));
+  seguro(refreshPostural(st));
   seguro(refreshStudentLogs(st).then(()=>{ snapshotKnown(); if(session && session.role==="student") renderBackground(); }));
   seguro(retryPendingAnamnesis(st)); seguro(retryPendingLogs());
   seguro(refreshCheckinsHabits(st).then(()=>{ if(session && session.role==="student") renderBackground(); }));
@@ -2764,7 +2811,7 @@ async function refreshStudentData(){
         sets:e.sets,reps:e.rep_range,rest:e.rest_seconds,method:e.method,video:e.video_url||"",notes:e.notes||""}))}));
     st.week=Array.isArray(data.week_schedule)?data.week_schedule:[null,null,null,null,null,null,null];
     save();
-    await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st),refreshCheckinsHabits(st),refreshStudentLogs(st)]);
+    await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st),refreshPostural(st),refreshCheckinsHabits(st),refreshStudentLogs(st)]);
     await retryPendingAnamnesis(st); await retryPendingLogs();
     return true;
   }catch(e){ console.warn("refreshStudentData",e); return false; }
@@ -2879,40 +2926,48 @@ function photosCardHtml(st){
     if(!photos.some(p=>p.id===compareB)) compareB=photos[photos.length-1].id;
   }
   const a=photos.find(p=>p.id===compareA), b=photos.find(p=>p.id===compareB);
-  const fig=(p,tag)=>p?`<figure class="compare-fig"><span class="compare-tag">${tag}</span>
+  const fig=(p,tag)=>p?`<figure class="compare-fig"><span class="compare-tag">${tag} · ${dataBR2(p.date)}</span>
     <img src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="Foto de evolução de ${dataBR2(p.date)}">
-    <figcaption>${dataBR2(p.date)}${p.label?" · "+esc(p.label):""}</figcaption></figure>`:"";
-  return `<div class="card photos-card"><h2>📷 Antes / depois</h2>
+    <figcaption>📅 ${dataBR2(p.date)}${p.label?" · "+esc(p.label):""}</figcaption></figure>`:"";
+  return `<div class="card photos-card" data-photos-card><h2>📷 Fotos de evolução — antes / depois</h2>
     ${photos.length>=2?`<div class="compare-grid">${fig(a,"Antes")}${fig(b,"Depois")}</div>
       <p class="muted">Toque em duas fotos abaixo para comparar.</p>`
       :photos.length===1?`<div class="compare-grid single">${fig(a,"Foto")}</div>
       <p class="muted">Adicione outra foto para comparar o antes/depois.</p>`
       :'<p class="muted">Nenhuma foto ainda. Adicione a primeira 👇</p>'}
     <div class="row photo-add">
-      <label>Data<input id="photoDate" type="date" value="${todayISO()}"></label>
-      <label>Foto<input id="photoFile" type="file" accept="image/*"></label>
+      <label>Data da foto (edite se for antiga)<input data-photo-date type="date" value="${todayISO()}"></label>
+      <label class="btn primary photo-gallery-btn">📱 Adicionar foto da galeria<input data-photo-file type="file" accept="image/*" class="photo-file-input" aria-label="Adicionar foto de evolução da galeria"></label>
     </div>
+    <p class="muted">Toque no botão para escolher uma foto da galeria do celular.</p>
     ${photos.length?`<div class="photos">${photos.map(p=>`<figure style="margin:0">
       <button class="photo-thumb ${p.id===compareA||p.id===compareB?"selected":""}" data-compare="${p.id}" aria-label="Comparar foto de ${dataBR2(p.date)}">
       <img src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="Foto de evolução"></button>
-      <figcaption class="muted">${dataBR2(p.date)}${p.syncState==="erro"?' · <span class="sync-warn">⚠️ só neste aparelho</span>':""}
+      <figcaption class="photo-date">📅 ${dataBR2(p.date)}${p.syncState==="erro"?' · <span class="sync-warn">⚠️ só neste aparelho</span>':""}
       <button class="btn small ghost" data-del-photo="${p.id}">Excluir</button></figcaption></figure>`).join("")}</div>`:""}
   </div>`;
 }
 function bindPhotos(st){
-  const input=$("#photoFile");
-  if(input) input.onchange=async e=>{
-    const file=e.target.files[0]; if(!file) return;
-    try{
-      const dataUrl=await compressPhoto(file);
-      const photo={id:uid(),studentId:st.id,studentCode:st.code,
-        date:($("#photoDate")&&$("#photoDate").value)||todayISO(),dataUrl,label:"",syncState:"pendente"};
-      DB.photos=DB.photos||[]; DB.photos.push(photo); save(); render();
-      const ok=await syncPhoto(st,photo);
-      if(ok) toast("📷 Foto de evolução salva.");
-      render();
-    }catch(err){ toast("⚠️ Não consegui ler essa foto. Tente outra imagem."); }
-  };
+  /* Sem ids: o card aparece no Check-in e na Evolução; cada card liga
+     o próprio botão da galeria e a própria data. Sem capture: o
+     celular abre a galeria (e oferece câmera se a pessoa quiser). */
+  document.querySelectorAll("[data-photos-card]").forEach(card=>{
+    const input=card.querySelector("[data-photo-file]");
+    if(!input) return;
+    input.onchange=async e=>{
+      const file=e.target.files[0]; if(!file) return;
+      try{
+        const dataUrl=await compressPhoto(file);
+        const dateInput=card.querySelector("[data-photo-date]");
+        const photo={id:uid(),studentId:st.id,studentCode:st.code,
+          date:(dateInput&&dateInput.value)||todayISO(),dataUrl,label:"",syncState:"pendente"};
+        DB.photos=DB.photos||[]; DB.photos.push(photo); save(); render();
+        const ok=await syncPhoto(st,photo);
+        if(ok) toast("📷 Foto de evolução salva.");
+        render();
+      }catch(err){ toast("⚠️ Não consegui ler essa foto. Tente outra imagem."); }
+    };
+  });
   document.querySelectorAll("[data-compare]").forEach(btn=>btn.onclick=()=>{
     const id=btn.dataset.compare;
     // Dois toques: primeiro = antes, segundo = depois (ordena por data).
@@ -2939,6 +2994,499 @@ function bindPhotos(st){
       DB.photos=DB.photos.filter(p=>p.id!==photo.id); save(); render();
       toast("Foto excluída.");
     }catch(e){ console.warn("delPhoto",e); toast("⚠️ Não excluiu a foto no banco; ela continua aqui. Tente de novo."); }
+  });
+}
+
+/* ---------- Avaliação postural: 4 fotos + linhas amarelas + laudo ----------
+   Frente, costas, lado direito e lado esquerdo, com histórico por data
+   (a atual é a mais recente de cada posição). Linhas amarelas vertical/
+   horizontal arrastáveis ficam salvas na foto e sincronizam.
+   O laudo técnico de cada foto é SÓ do treinador: ele escreve/edita e
+   a aluna só lê (no banco, escrita só do treinador autenticado dono do
+   aluno — supabase/avaliacao-postural.sql). Aluna envia/troca as fotos. */
+const POSTURAL_POSITIONS=[["frente","Frente"],["costas","Costas"],["direito","Lado direito"],["esquerdo","Lado esquerdo"]];
+const posturalLabel=pos=>(POSTURAL_POSITIONS.find(x=>x[0]===pos)||[])[1]||pos;
+let posturalOpen=false, posturalOpenStudentId=null;
+let posturalLinesOn=true;
+let posturalSelected={}; // posição -> foto selecionada (histórico)
+let posturalSelectedLine=null; // "fotoId:indice" da linha selecionada
+try{ posturalLinesOn=localStorage.getItem("metodoRposturalLines")!=="0"; }catch(e){}
+function posturalPhotosOf(st,pos){
+  return (DB.posturalPhotos||[])
+    .filter(p=>(p.studentId===st.id||(p.studentCode&&p.studentCode===st.code))&&(!pos||p.position===pos))
+    .sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.createdAt||"").localeCompare(String(b.createdAt||"")));
+}
+function posturalCurrent(st,pos){
+  const list=posturalPhotosOf(st,pos);
+  const sel=list.find(p=>p.id===posturalSelected[pos]);
+  return sel||list[list.length-1]||null;
+}
+function posturalCommentsOf(photo){
+  if(!photo) return [];
+  return (DB.posturalComments||[])
+    .filter(c=>c.photoId===photo.id||(photo.remoteId&&c.photoId===photo.remoteId))
+    .sort((a,b)=>String(a.createdAt||"").localeCompare(String(b.createdAt||"")));
+}
+function cleanPosturalLines(lines){
+  if(!Array.isArray(lines)||!lines.length) return [{o:"v",p:50},{o:"h",p:50}];
+  return lines.filter(l=>l&&(l.o==="v"||l.o==="h")).slice(0,12)
+    .map(l=>({o:l.o,p:Math.min(100,Math.max(0,Math.round((+l.p||50)*10)/10))}));
+}
+function posturalPhotoFromRemote(r,studentId,studentCode){
+  return {id:r.id,remoteId:r.id,clientId:r.client_id||"",studentId,studentCode:studentCode||"",
+    position:r.position,date:r.photo_date,dataUrl:r.data_url||"",
+    lines:cleanPosturalLines(r.lines),createdAt:r.created_at||"",syncState:"ok",syncError:""};
+}
+function posturalCommentFromRemote(r,studentId,studentCode){
+  return {id:r.id,remoteId:r.id,clientId:r.client_id||"",studentId,studentCode:studentCode||"",
+    photoId:r.photo_id,author:r.author||"Treinador",body:r.body||"",
+    createdAt:r.created_at||"",updatedAt:r.updated_at||"",syncState:"ok",syncError:""};
+}
+function traduzErroPostural(err){
+  if(faltaSchemaBanco(err,["postural_photos","postural_comments","student_postural","student_save_postural_photo"]))
+    return "rode supabase/avaliacao-postural.sql no SQL Editor do Supabase (uma vez só).";
+  return traduzErroSync(err);
+}
+function mergePosturalForStudent(st,photoRows,commentRows){
+  const remotePhotos=(photoRows||[]).filter(r=>r.data_url).map(r=>posturalPhotoFromRemote(r,st.id,st.code));
+  const remoteIds=new Set(remotePhotos.map(p=>p.id));
+  const remoteClients=new Set(remotePhotos.map(p=>p.clientId).filter(Boolean));
+  const pendingPhotos=(DB.posturalPhotos||[]).filter(p=>(p.studentId===st.id||p.studentCode===st.code)
+    &&(p.syncState==="erro"||p.syncState==="pendente")&&!remoteIds.has(p.remoteId||p.id)
+    &&!(p.clientId&&remoteClients.has(p.clientId)));
+  /* Foto pendente de linhas/data sobre foto já no banco: mantém a
+     versão local (com as linhas novas) até sincronizar. */
+  const pendingByRemote={};
+  pendingPhotos.forEach(p=>{ if(isUuid(p.remoteId)) pendingByRemote[p.remoteId]=p; });
+  const mergedPhotos=remotePhotos.map(p=>pendingByRemote[p.id]
+    ? {...p,...pendingByRemote[p.id],id:p.id,remoteId:p.id,dataUrl:pendingByRemote[p.id].dataUrl||p.dataUrl,
+       lines:(session&&session.role==="student")?p.lines:pendingByRemote[p.id].lines}
+    : p).concat(pendingPhotos.filter(p=>!isUuid(p.remoteId)));
+  DB.posturalPhotos=(DB.posturalPhotos||[]).filter(p=>p.studentId!==st.id&&p.studentCode!==st.code).concat(mergedPhotos);
+
+  const remoteComments=(commentRows||[]).map(r=>posturalCommentFromRemote(r,st.id,st.code));
+  const remoteCommentIds=new Set(remoteComments.map(c=>c.id));
+  const remoteCommentClients=new Set(remoteComments.map(c=>c.clientId).filter(Boolean));
+  const pendingComments=(DB.posturalComments||[]).filter(c=>(c.studentId===st.id||c.studentCode===st.code)
+    &&(c.syncState==="erro"||c.syncState==="pendente")&&!remoteCommentIds.has(c.remoteId||c.id)
+    &&!(c.clientId&&remoteCommentClients.has(c.clientId)));
+  const pendingCommentByRemote={};
+  pendingComments.forEach(c=>{ if(isUuid(c.remoteId)) pendingCommentByRemote[c.remoteId]=c; });
+  DB.posturalComments=(DB.posturalComments||[]).filter(c=>c.studentId!==st.id&&c.studentCode!==st.code)
+    .concat(remoteComments.map(c=>pendingCommentByRemote[c.id]
+      ? {...c,...pendingCommentByRemote[c.id],id:c.id,remoteId:c.id}
+      : c))
+    .concat(pendingComments.filter(c=>!isUuid(c.remoteId)));
+  save();
+}
+async function refreshPostural(st){
+  if(!st||!sb||!session) return false;
+  try{
+    let photos=null,comments=null;
+    if(session.role==="student"){
+      const {data,error}=await comTimeout(sb.rpc("student_postural",{p_code:st.code}),20000);
+      if(error) throw error;
+      if(!data) return false;
+      photos=data.photos||[]; comments=data.comments||[];
+    }else if(trainerUser && isUuid(st.remoteId)){
+      const [ph,cm]=await Promise.all([
+        sb.from("postural_photos").select("*").eq("student_id",st.remoteId).order("photo_date"),
+        sb.from("postural_comments").select("*").eq("student_id",st.remoteId).order("created_at")]);
+      if(ph.error) throw ph.error;
+      if(cm.error) throw cm.error;
+      photos=ph.data||[]; comments=cm.data||[];
+    }else return false;
+    mergePosturalForStudent(st,photos,comments);
+    await retryPendingPostural(st);
+    return true;
+  }catch(e){ console.warn("refreshPostural",e); return false; }
+}
+async function refreshPosturalAll(ids,localIdByRemote){
+  if(!sb||!trainerUser||!ids||!ids.length) return false;
+  try{
+    const [ph,cm]=await Promise.all([
+      sb.from("postural_photos").select("*").in("student_id",ids).order("photo_date"),
+      sb.from("postural_comments").select("*").in("student_id",ids).order("created_at")]);
+    if(ph.error) throw ph.error;
+    if(cm.error) throw cm.error;
+    DB.students.forEach(st=>{
+      if(!isUuid(st.remoteId)) return;
+      mergePosturalForStudent(st,
+        (ph.data||[]).filter(r=>r.student_id===st.remoteId),
+        (cm.data||[]).filter(r=>r.student_id===st.remoteId));
+    });
+    for(const st of DB.students) await retryPendingPostural(st);
+    return true;
+  }catch(e){ console.warn("refreshPosturalAll (SQL postural ainda não rodado?)",e); return false; }
+}
+async function syncPosturalPhoto(st,photo,opts){
+  opts=opts||{};
+  if(!HAS_REMOTE){ photo.syncState="ok"; photo.syncError=""; save(); return true; }
+  try{
+    if(!photo.clientId) photo.clientId="postural:"+(st.code||st.id)+":"+photo.id;
+    photo.lines=cleanPosturalLines(photo.lines);
+    if(session && session.role==="student"){
+      const {data,error}=await comTimeout(sb.rpc("student_save_postural_photo",
+        {p_code:st.code,p_position:photo.position,p_date:photo.date,
+         p_data_url:photo.dataUrl||"",p_lines:null,p_client_id:photo.clientId}),30000);
+      if(error||!data) throw error||new Error("student_save_postural_photo retornou vazio");
+      const oldId=photo.id;
+      photo.remoteId=data.id; photo.id=data.id;
+      if(data.lines) photo.lines=cleanPosturalLines(data.lines);
+      (DB.posturalComments||[]).forEach(c=>{ if(c.photoId===oldId) c.photoId=data.id; });
+      if(posturalSelected[photo.position]===oldId) posturalSelected[photo.position]=data.id;
+    }else if(trainerUser && isUuid(st.remoteId)){
+      const row={student_id:st.remoteId,position:photo.position,photo_date:photo.date,
+        lines:photo.lines,client_id:photo.clientId,updated_at:new Date().toISOString()};
+      if(photo.dataUrl) row.data_url=photo.dataUrl;
+      let data=null;
+      if(isUuid(photo.remoteId)){
+        const {data:upd,error}=await sb.from("postural_photos").update(row).eq("id",photo.remoteId).select("*");
+        if(error) throw error;
+        data=upd&&upd[0];
+      }
+      if(!data){
+        if(!photo.dataUrl) throw new Error("Foto postural sem imagem para salvar.");
+        const {data:up,error}=await sb.from("postural_photos")
+          .upsert({...row,data_url:photo.dataUrl},{onConflict:"student_id,client_id"}).select("*").single();
+        if(error) throw error;
+        data=up;
+      }
+      const oldId=photo.id;
+      photo.remoteId=data.id; photo.id=data.id;
+      (DB.posturalComments||[]).forEach(c=>{ if(c.photoId===oldId) c.photoId=data.id; });
+      if(posturalSelected[photo.position]===oldId) posturalSelected[photo.position]=data.id;
+    }else throw new Error("Aluno ainda não salvo no banco.");
+    photo.syncState="ok"; photo.syncError=""; photo.studentCode=st.code;
+    save(); return true;
+  }catch(e){
+    console.warn("syncPosturalPhoto",e);
+    photo.syncState="erro"; photo.syncError=traduzErroPostural(e); save();
+    if(!opts.silent) toast("⚠️ Foto postural salva neste aparelho, mas não no banco: "+photo.syncError);
+    return false;
+  }
+}
+async function syncPosturalComment(st,comment,opts){
+  opts=opts||{};
+  /* Laudo técnico: só o treinador escreve. Aluna nunca grava laudo. */
+  if(!isTrainer()) return false;
+  if(!HAS_REMOTE){ comment.syncState="ok"; comment.syncError=""; save(); return true; }
+  try{
+    if(!isUuid(st.remoteId)) throw new Error("Aluno ainda não salvo no banco.");
+    if(!isUuid(comment.photoId)) throw new Error("Salve a foto postural antes do laudo.");
+    if(!comment.clientId) comment.clientId="laudo:"+(st.code||st.id)+":"+comment.id;
+    const row={student_id:st.remoteId,photo_id:comment.photoId,
+      author:"Treinador",body:String(comment.body||"").trim().slice(0,4000),
+      client_id:comment.clientId,updated_at:new Date().toISOString()};
+    let data=null;
+    if(isUuid(comment.remoteId)){
+      const {data:upd,error}=await sb.from("postural_comments").update(row).eq("id",comment.remoteId).select("*");
+      if(error) throw error;
+      data=upd&&upd[0];
+    }
+    if(!data){
+      const {data:up,error}=await sb.from("postural_comments")
+        .upsert(row,{onConflict:"student_id,client_id"}).select("*").single();
+      if(error) throw error;
+      data=up;
+    }
+    comment.remoteId=data.id; comment.id=data.id;
+    comment.createdAt=data.created_at||comment.createdAt;
+    comment.updatedAt=data.updated_at||comment.updatedAt;
+    comment.syncState="ok"; comment.syncError=""; comment.studentCode=st.code;
+    save(); return true;
+  }catch(e){
+    console.warn("syncPosturalComment",e);
+    comment.syncState="erro"; comment.syncError=traduzErroPostural(e); save();
+    if(!opts.silent) toast("⚠️ Laudo salvo neste aparelho, mas não no banco: "+comment.syncError);
+    return false;
+  }
+}
+let retryingPostural=false;
+async function retryPendingPostural(st){
+  if(!sb||!session||retryingPostural||!st) return 0;
+  retryingPostural=true;
+  let sent=0;
+  try{
+    for(const ph of pendingPosturalOf(st)) if(await syncPosturalPhoto(st,ph,{silent:true})) sent++;
+    if(isTrainer()){
+      for(const c of (DB.posturalComments||[]).filter(x=>(x.studentId===st.id||x.studentCode===st.code)&&(x.syncState==="erro"||x.syncState==="pendente")))
+        if(await syncPosturalComment(st,c,{silent:true})) sent++;
+    }
+  }finally{ retryingPostural=false; }
+  if(sent) renderBackground();
+  return sent;
+}
+function posturalLinkHtml(st){
+  const open=posturalOpen&&posturalOpenStudentId===st.id;
+  const count=POSTURAL_POSITIONS.filter(([pos])=>posturalPhotosOf(st,pos).length).length;
+  return `<div class="card postural-link-card">
+    <button class="btn primary big postural-open-btn" data-postural-toggle aria-expanded="${open}">
+      🧍 Avaliação postural${count?` · ${count}/4 fotos`:""}</button>
+    <p class="muted">Frente, costas, lado direito e lado esquerdo — com linhas amarelas e laudo técnico do treinador.</p>
+    ${open?posturalSectionHtml(st):""}
+  </div>`;
+}
+function posturalSectionHtml(st){
+  return `<div class="postural-section" data-postural-section>
+    <div class="row postural-toolbar">
+      <button class="btn ${posturalLinesOn?"primary":""}" data-postural-lines-toggle aria-pressed="${posturalLinesOn}" title="Mostrar ou esconder as linhas amarelas">📐 Linhas ${posturalLinesOn?"ligadas":"desligadas"}</button>
+      <span class="muted">${isTrainer()?"Arraste as linhas amarelas sobre a foto.":"Linhas amarelas marcadas pelo treinador."}</span>
+    </div>
+    <div class="postural-grid">
+      ${POSTURAL_POSITIONS.map(([pos,label])=>posturalPositionHtml(st,pos,label)).join("")}
+    </div>
+  </div>`;
+}
+function posturalPositionHtml(st,pos,label){
+  const list=posturalPhotosOf(st,pos);
+  const photo=posturalCurrent(st,pos);
+  const trainer=isTrainer();
+  const lines=photo?cleanPosturalLines(photo.lines):[];
+  const comments=posturalCommentsOf(photo);
+  const stage=photo?`<div class="postural-stage" data-postural-stage="${photo.id}">
+      <img src="${esc(/^data:image\//.test(photo.dataUrl||"")?photo.dataUrl:"")}" alt="Foto postural — ${esc(label)} de ${dataBR2(photo.date)}" draggable="false">
+      ${posturalLinesOn?lines.map((l,i)=>`<span class="postural-line ${l.o==="v"?"vertical":"horizontal"} ${posturalSelectedLine===photo.id+":"+i?"selected":""}"
+        data-postural-line="${i}" data-photo-id="${photo.id}" role="slider" tabindex="0"
+        aria-label="Linha ${l.o==="v"?"vertical":"horizontal"} ${i+1}${trainer?" — arraste para mover":" marcada pelo treinador"}"
+        style="${l.o==="v"?"left":"top"}:${l.p}%"></span>`).join(""):""}
+      <span class="compare-tag">${esc(label)} · ${dataBR2(photo.date)}</span>
+    </div>
+    <p class="photo-date">📅 ${dataBR2(photo.date)}${photo.syncState==="erro"?' · <span class="sync-warn">⚠️ só neste aparelho</span>':""}</p>`
+    :`<div class="postural-empty">Sem foto de ${esc(label.toLowerCase())} ainda.</div>`;
+  const history=list.length>1?`<div class="postural-history" aria-label="Histórico de ${esc(label)}">
+      ${list.slice().reverse().map(p=>`<button class="photo-thumb ${photo&&p.id===photo.id?"selected":""}" data-postural-history="${p.id}" data-position="${pos}" aria-label="Ver foto de ${esc(label)} de ${dataBR2(p.date)}">
+        <img src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="">
+        <span>📅 ${dataBR2(p.date)}</span></button>`).join("")}
+    </div>`:"";
+  const laudo=photo?`<div class="postural-laudo" data-postural-laudo="${photo.id}">
+      <h4>📋 Laudo técnico — ${esc(label)}</h4>
+      ${comments.length?comments.map(c=>`<div class="postural-comment">
+          <p><strong>${esc(c.author||"Treinador")}:</strong> ${esc(c.body)}</p>
+          <small class="muted">${c.createdAt?dataBR2(c.createdAt):""}${c.syncState==="erro"?' · <span class="sync-warn">⚠️ só neste aparelho</span>':""}</small>
+          ${trainer?`<div class="row postural-comment-actions">
+            <button class="btn small" data-postural-edit-comment="${c.id}">✏️ Editar laudo</button>
+            <button class="btn small ghost" data-postural-del-comment="${c.id}">Excluir</button></div>`:""}
+        </div>`).join("")
+        :`<p class="muted">${trainer?"Escreva o laudo técnico desta foto.":"O laudo técnico do Ruan aparecerá aqui."}</p>`}
+      ${trainer?`<label>Laudo técnico<textarea data-postural-comment-input="${photo.id}" placeholder="Escreva o laudo técnico desta foto"></textarea></label>
+      <button class="btn primary" data-postural-send-comment="${photo.id}">Salvar laudo</button>`:""}
+    </div>`
+    :`<div class="postural-laudo"><h4>📋 Laudo técnico — ${esc(label)}</h4>
+      <p class="muted">Adicione a foto para ${trainer?"escrever":"ver"} o laudo técnico.</p></div>`;
+  return `<section class="postural-position" data-postural-position="${pos}">
+    <h3>${esc(label)}</h3>
+    ${stage}
+    ${history}
+    <div class="row photo-add">
+      <label>Data da foto<input data-postural-date="${pos}" type="date" value="${photo?esc(photo.date):todayISO()}"></label>
+      <label class="btn ${photo?"":"primary"} photo-gallery-btn">📱 ${photo?"Trocar foto da galeria":"Adicionar foto da galeria"}<input data-postural-file="${pos}" type="file" accept="image/*" class="photo-file-input" aria-label="Foto postural ${esc(label)} da galeria"></label>
+    </div>
+    ${photo?`<div class="row postural-actions">
+      <button class="btn small" data-postural-save-date="${photo.id}">Salvar data</button>
+      ${trainer&&posturalLinesOn?`<button class="btn small" data-postural-add-line="v" data-photo-id="${photo.id}">+ Linha vertical</button>
+      <button class="btn small" data-postural-add-line="h" data-photo-id="${photo.id}">+ Linha horizontal</button>
+      <button class="btn small ghost" data-postural-del-line="${photo.id}">🗑️ Linha selecionada</button>`:""}
+      ${trainer||!comments.length?`<button class="btn small ghost" data-postural-del-photo="${photo.id}">Excluir foto</button>`:""}
+    </div>`:""}
+    ${laudo}
+  </section>`;
+}
+function bindPostural(st){
+  const toggle=document.querySelector("[data-postural-toggle]");
+  if(toggle) toggle.onclick=()=>{
+    const open=posturalOpen&&posturalOpenStudentId===st.id;
+    posturalOpen=!open; posturalOpenStudentId=st.id;
+    render();
+    if(posturalOpen){
+      refreshPostural(st).then(()=>renderBackground());
+      const sec=document.querySelector("[data-postural-section]");
+      if(sec&&sec.scrollIntoView) sec.scrollIntoView({behavior:"smooth",block:"start"});
+    }
+  };
+  const linesToggle=document.querySelector("[data-postural-lines-toggle]");
+  if(linesToggle) linesToggle.onclick=()=>{
+    posturalLinesOn=!posturalLinesOn;
+    try{ localStorage.setItem("metodoRposturalLines",posturalLinesOn?"1":"0"); }catch(e){}
+    render();
+  };
+  document.querySelectorAll("[data-postural-history]").forEach(btn=>btn.onclick=()=>{
+    posturalSelected[btn.dataset.position]=btn.dataset.posturalHistory;
+    posturalSelectedLine=null;
+    render();
+  });
+  document.querySelectorAll("[data-postural-file]").forEach(input=>{
+    input.onchange=async e=>{
+      const file=e.target.files[0]; if(!file) return;
+      const pos=input.dataset.posturalFile;
+      try{
+        const dataUrl=await compressPhoto(file);
+        const dateInput=document.querySelector(`[data-postural-date="${pos}"]`);
+        const photo={id:uid(),studentId:st.id,studentCode:st.code,position:pos,
+          date:(dateInput&&dateInput.value)||todayISO(),dataUrl,
+          lines:[{o:"v",p:50},{o:"h",p:50}],createdAt:new Date().toISOString(),
+          syncState:"pendente",syncError:""};
+        DB.posturalPhotos=DB.posturalPhotos||[]; DB.posturalPhotos.push(photo);
+        posturalSelected[pos]=photo.id;
+        save(); render();
+        const ok=await syncPosturalPhoto(st,photo);
+        if(ok) toast("🧍 Foto postural de "+posturalLabel(pos).toLowerCase()+" salva.");
+        render();
+      }catch(err){ toast("⚠️ Não consegui ler essa foto. Tente outra imagem."); }
+    };
+  });
+  document.querySelectorAll("[data-postural-save-date]").forEach(btn=>btn.onclick=async()=>{
+    const photo=(DB.posturalPhotos||[]).find(p=>p.id===btn.dataset.posturalSaveDate); if(!photo) return;
+    const input=document.querySelector(`[data-postural-date="${photo.position}"]`);
+    if(input&&input.value) photo.date=input.value;
+    photo.syncState="pendente"; save(); render();
+    const ok=await syncPosturalPhoto(st,photo);
+    toast(ok?"📅 Data da foto salva.":"⚠️ Data salva só neste aparelho.");
+    render();
+  });
+  document.querySelectorAll("[data-postural-add-line]").forEach(btn=>btn.onclick=async()=>{
+    if(!isTrainer()) return;
+    const photo=(DB.posturalPhotos||[]).find(p=>p.id===btn.dataset.photoId); if(!photo) return;
+    photo.lines=cleanPosturalLines(photo.lines);
+    if(photo.lines.length>=12) return toast("Máximo de 12 linhas por foto.");
+    photo.lines.push({o:btn.dataset.posturalAddLine,p:50});
+    posturalSelectedLine=photo.id+":"+(photo.lines.length-1);
+    photo.syncState="pendente"; save(); render();
+    await syncPosturalPhoto(st,photo,{silent:true});
+    renderBackground();
+  });
+  document.querySelectorAll("[data-postural-del-line]").forEach(btn=>btn.onclick=async()=>{
+    if(!isTrainer()) return;
+    const photo=(DB.posturalPhotos||[]).find(p=>p.id===btn.dataset.posturalDelLine); if(!photo) return;
+    photo.lines=cleanPosturalLines(photo.lines);
+    const idx=posturalSelectedLine&&posturalSelectedLine.startsWith(photo.id+":")
+      ? +posturalSelectedLine.slice(photo.id.length+1) : photo.lines.length-1;
+    if(idx<0||idx>=photo.lines.length) return toast("Toque numa linha para selecionar.");
+    photo.lines.splice(idx,1);
+    posturalSelectedLine=null;
+    photo.syncState="pendente"; save(); render();
+    await syncPosturalPhoto(st,photo,{silent:true});
+    renderBackground();
+  });
+  /* Arrastar linhas amarelas: pointer events (dedo e mouse), posição em
+     % da foto, salva ao soltar e sincroniza. */
+  document.querySelectorAll("[data-postural-line]").forEach(lineEl=>{
+    if(!isTrainer()) return; // aluna só vê as linhas do treinador
+    const photoId=lineEl.dataset.photoId, idx=+lineEl.dataset.posturalLine;
+    const moveTo=ev=>{
+      const stage=lineEl.closest("[data-postural-stage]"); if(!stage) return;
+      const photo=(DB.posturalPhotos||[]).find(p=>p.id===photoId); if(!photo) return;
+      photo.lines=cleanPosturalLines(photo.lines);
+      const line=photo.lines[idx]; if(!line) return;
+      const r=stage.getBoundingClientRect();
+      const pct=line.o==="v" ? (ev.clientX-r.left)/Math.max(1,r.width)*100
+                             : (ev.clientY-r.top)/Math.max(1,r.height)*100;
+      line.p=Math.min(100,Math.max(0,Math.round(pct*10)/10));
+      lineEl.style[line.o==="v"?"left":"top"]=line.p+"%";
+    };
+    lineEl.addEventListener("pointerdown",ev=>{
+      ev.preventDefault();
+      posturalSelectedLine=photoId+":"+idx;
+      document.querySelectorAll("[data-postural-line]").forEach(x=>x.classList.toggle("selected",x===lineEl));
+      try{ lineEl.setPointerCapture(ev.pointerId); }catch(e){}
+      moveTo(ev);
+      const onMove=e2=>moveTo(e2);
+      const onUp=async()=>{
+        lineEl.removeEventListener("pointermove",onMove);
+        lineEl.removeEventListener("pointerup",onUp);
+        lineEl.removeEventListener("pointercancel",onUp);
+        const photo=(DB.posturalPhotos||[]).find(p=>p.id===photoId);
+        if(photo){ photo.syncState="pendente"; save(); await syncPosturalPhoto(st,photo,{silent:true}); renderBackground(); }
+      };
+      lineEl.addEventListener("pointermove",onMove);
+      lineEl.addEventListener("pointerup",onUp);
+      lineEl.addEventListener("pointercancel",onUp);
+    });
+    lineEl.addEventListener("keydown",async ev=>{
+      const photo=(DB.posturalPhotos||[]).find(p=>p.id===photoId); if(!photo) return;
+      photo.lines=cleanPosturalLines(photo.lines);
+      const line=photo.lines[idx]; if(!line) return;
+      const step=ev.shiftKey?5:1;
+      if(line.o==="v"&&(ev.key==="ArrowLeft"||ev.key==="ArrowRight"))
+        line.p=Math.min(100,Math.max(0,line.p+(ev.key==="ArrowRight"?step:-step)));
+      else if(line.o==="h"&&(ev.key==="ArrowUp"||ev.key==="ArrowDown"))
+        line.p=Math.min(100,Math.max(0,line.p+(ev.key==="ArrowDown"?step:-step)));
+      else return;
+      ev.preventDefault();
+      posturalSelectedLine=photoId+":"+idx;
+      photo.syncState="pendente"; save(); render();
+      await syncPosturalPhoto(st,photo,{silent:true});
+      renderBackground();
+    });
+  });
+  document.querySelectorAll("[data-postural-del-photo]").forEach(btn=>btn.onclick=async()=>{
+    const photo=(DB.posturalPhotos||[]).find(p=>p.id===btn.dataset.posturalDelPhoto); if(!photo) return;
+    if(!isTrainer() && posturalCommentsOf(photo).length)
+      return toast("⚠️ Esta foto tem laudo técnico do treinador e não pode ser excluída. Fale com o Ruan se precisar trocar.");
+    if(!confirm("Excluir a foto postural de "+posturalLabel(photo.position).toLowerCase()+" de "+dataBR2(photo.date)+"?")) return;
+    try{
+      if(sb && isUuid(photo.remoteId)){
+        if(session && session.role==="student"){
+          const {data,error}=await sb.rpc("student_delete_postural_photo",{p_code:st.code,p_id:photo.remoteId});
+          if(error||data===false) throw error||new Error("não excluiu");
+        }else if(trainerUser){
+          const {error}=await sb.from("postural_photos").delete().eq("id",photo.remoteId);
+          if(error) throw error;
+        }
+      }
+      DB.posturalPhotos=(DB.posturalPhotos||[]).filter(p=>p.id!==photo.id);
+      DB.posturalComments=(DB.posturalComments||[]).filter(c=>c.photoId!==photo.id&&c.photoId!==photo.remoteId);
+      if(posturalSelected[photo.position]===photo.id) delete posturalSelected[photo.position];
+      save(); render(); toast("Foto postural excluída.");
+    }catch(e){ console.warn("delPosturalPhoto",e); toast("⚠️ Não excluiu a foto postural no banco; ela continua aqui."); }
+  });
+  /* Laudo técnico: só treinador escreve/edita; aluna só lê. */
+  document.querySelectorAll("[data-postural-send-comment]").forEach(btn=>btn.onclick=async()=>{
+    if(!isTrainer()) return;
+    const photoId=btn.dataset.posturalSendComment;
+    const input=document.querySelector(`[data-postural-comment-input="${photoId}"]`);
+    const body=input?input.value.trim():"";
+    if(!body) return toast("Escreva o laudo técnico antes de salvar.");
+    const photo=(DB.posturalPhotos||[]).find(p=>p.id===photoId);
+    if(photo && !isUuid(photo.remoteId)){
+      const okPhoto=await syncPosturalPhoto(st,photo,{silent:true});
+      if(!okPhoto) return toast("⚠️ Salve a foto postural no banco antes do laudo: "+(photo.syncError||""));
+    }
+    const comment={id:uid(),studentId:st.id,studentCode:st.code,
+      photoId:photo?photo.id:photoId,author:"Treinador",body:body.slice(0,4000),
+      createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),
+      syncState:"pendente",syncError:""};
+    DB.posturalComments=DB.posturalComments||[]; DB.posturalComments.push(comment);
+    save(); render();
+    const ok=await syncPosturalComment(st,comment);
+    toast(ok?"📋 Laudo técnico salvo.":"⚠️ Laudo salvo só neste aparelho: "+(comment.syncError||""));
+    render();
+  });
+  document.querySelectorAll("[data-postural-edit-comment]").forEach(btn=>btn.onclick=async()=>{
+    if(!isTrainer()) return;
+    const comment=(DB.posturalComments||[]).find(c=>c.id===btn.dataset.posturalEditComment); if(!comment) return;
+    const body=prompt("Editar laudo técnico:",comment.body);
+    if(body===null) return;
+    if(!body.trim()) return toast("Laudo vazio não foi salvo.");
+    comment.body=body.trim().slice(0,4000);
+    comment.updatedAt=new Date().toISOString();
+    comment.syncState="pendente"; save(); render();
+    const ok=await syncPosturalComment(st,comment);
+    toast(ok?"📋 Laudo técnico atualizado.":"⚠️ Laudo atualizado só neste aparelho: "+(comment.syncError||""));
+    render();
+  });
+  document.querySelectorAll("[data-postural-del-comment]").forEach(btn=>btn.onclick=async()=>{
+    if(!isTrainer()) return;
+    const comment=(DB.posturalComments||[]).find(c=>c.id===btn.dataset.posturalDelComment); if(!comment) return;
+    if(!confirm("Excluir este laudo técnico?")) return;
+    try{
+      if(sb && trainerUser && isUuid(comment.remoteId)){
+        const {error}=await sb.from("postural_comments").delete().eq("id",comment.remoteId);
+        if(error) throw error;
+      }
+      DB.posturalComments=(DB.posturalComments||[]).filter(c=>c.id!==comment.id);
+      save(); render(); toast("Laudo excluído.");
+    }catch(e){ console.warn("delPosturalComment",e); toast("⚠️ Não excluiu o laudo no banco; ele continua aqui."); }
   });
 }
 
@@ -3006,7 +3554,7 @@ function render(){
   else if(currentTab==="biblioteca") el.innerHTML=viewBiblioteca(), bindBiblioteca();
   else if(currentTab==="treino") el.innerHTML=viewTreino(), bindTreino();
   else if(currentTab==="chat") el.innerHTML=viewChat(), bindChat();
-  else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); drawCharts(); const pst=student(); if(pst){ bindPhotos(pst); if(!isTrainer()) bindAvaliacao({skipRefresh:true}); } }
+  else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); const pst=student(); if(pst){ bindPhotos(pst); if(!isTrainer()) bindAvaliacao({skipRefresh:true}); } drawCharts(); }
   else if(currentTab==="avaliacao") el.innerHTML=viewAvaliacao(), bindAvaliacao();
   else if(currentTab==="acompanhamento") el.innerHTML=viewAcomp(), bindAcomp();
   restoreDrafts(cap);
@@ -4919,7 +5467,7 @@ function lineChart(canvas, labels, values){
   if(!canvas) return;
   const dpr=window.devicePixelRatio||1, w=canvas.clientWidth||320, h=240;
   canvas.width=w*dpr; canvas.height=h*dpr;
-  const ctx=canvas.getContext("2d"); ctx.scale(dpr,dpr);
+  const ctx=canvas.getContext("2d"); if(!ctx) return; ctx.scale(dpr,dpr);
   ctx.font="12px system-ui"; ctx.textAlign="center";
   if(!values.length){ ctx.fillStyle="#a9b8cc"; ctx.fillText("Sem dados ainda",w/2,h/2); return; }
   const padL=14, padR=14, padT=26, padB=34;
@@ -4967,7 +5515,7 @@ function barChart(canvas, labels, values){
   if(!canvas) return;
   const dpr=window.devicePixelRatio||1, w=canvas.clientWidth||320, h=240;
   canvas.width=w*dpr; canvas.height=h*dpr;
-  const ctx=canvas.getContext("2d"); ctx.scale(dpr,dpr);
+  const ctx=canvas.getContext("2d"); if(!ctx) return; ctx.scale(dpr,dpr);
   const max=Math.max(1,...values), bw=w/Math.max(1,labels.length);
   ctx.fillStyle="#a9b8cc"; ctx.font="12px system-ui"; ctx.textAlign="center";
   values.forEach((v,i)=>{
@@ -5217,7 +5765,7 @@ function viewAvaliacao(opts){
       </details>`;
     }).join("")}
   </div>`;
-  return (opts.embedded?"":studentPicker()+profileShortcuts(st,"avaliacao"))+anamHtml+novaHtml+histHtml;
+  return (opts.embedded?"":studentPicker()+profileShortcuts(st,"avaliacao"))+posturalLinkHtml(st)+anamHtml+novaHtml+histHtml;
 }
 function evalPreviewHtml(res){
   return `<div class="grid">
@@ -5283,6 +5831,7 @@ function bindAvaliacao(opts){
   bindStudentPicker(); bindShortcuts();
   const st=student(); if(!st) return;
   if(!isTrainer() && !opts.skipRefresh) refreshStudentAssessments(st);
+  bindPostural(st);
   const fatList=assessmentsOf(st).filter(x=>x.bodyFat!=null);
   if(fatList.length>1) barChart($("#chartFat"),
     fatList.map(x=>dataBR(x.date).slice(0,5)), fatList.map(x=>Math.round(x.bodyFat*10)/10));
@@ -5420,14 +5969,12 @@ function viewAcomp(){
     ${habHoje.syncState==="erro"||st.cycleSyncState==="erro"?`<p class="sync-warn">⚠️ Hábitos/ciclo de hoje só neste aparelho: ${esc(habHoje.syncError||st.cycleSyncError||"será reenviado ao reabrir o app.")}</p>`:""}
     <table>${(DB.habits||[]).filter(h=>h.studentId===st.id).slice(-7).reverse().map(h=>`<tr><td>${h.date.split("-").reverse().join("/")}</td><td>cardio ${h.cardio??"-"} min</td><td>${h.steps??"-"} passos</td><td>água ${h.water??"-"}</td><td>sono ${h.sleepH??"-"}h</td></tr>`).join("")}</table>
   </details>
-  <div class="card"><h2>📷 Fotos de evolução</h2>
-    <p class="muted">Antes/depois fica na aba Evolução.</p>
-    <button class="btn" data-goto="progresso" data-student="${st.id}">📈 Ver antes/depois</button></div>`;
+  ${photosCardHtml(st)}`;
 }
 function bindAcomp(){
   bindStudentPicker();
   const st=student(); if(!st) return;
-  bindBilling(st); bindShortcuts();
+  bindBilling(st); bindShortcuts(); bindPhotos(st);
   document.querySelectorAll("[data-energy]").forEach(b=>b.onclick=()=>{
     const input=$("#ckEnergy"), selected=input.value===b.dataset.energy;
     input.value=selected?"":b.dataset.energy;
@@ -5545,7 +6092,6 @@ async function restaurarSessaoOuConvite(){
 }
 bootStarted=true;
 restaurarSessaoOuConvite();
-
 </script>
 <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
