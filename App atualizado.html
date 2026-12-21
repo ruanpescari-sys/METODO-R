@@ -213,6 +213,14 @@ details.section>summary{color:var(--text);font-size:1.08rem;padding:2px}
 .week-row{display:grid;grid-template-columns:52px 1fr auto;gap:8px;align-items:center;padding:7px 9px;border:1px solid #1d3350;border-radius:13px;background:#0f2138}
 .week-row.today{border-color:var(--gold)}
 .week-row.is-rest{opacity:.75}
+.week-row.is-active-rest{border-color:rgba(53,199,89,.55);background:#10291d}
+.week-row.is-active-rest.today{border-color:var(--gold)}
+.week-training-wrap{display:grid;gap:2px;min-width:0}
+.week-note{color:#8fe3a8;overflow-wrap:anywhere}
+.week-note-edit{grid-column:2/4;margin:0;font-size:.82rem;color:var(--muted)}
+.week-note-edit input{margin-top:4px;padding:9px}
+.active-rest-today{border-color:rgba(53,199,89,.55)}
+.active-rest-today h2{margin-top:0}
 .week-row.drop-target{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold);background:#1a2f4d}
 .week-row.drag-source{opacity:.45}
 .week-weekday{font-weight:800;text-align:center;line-height:1.15}
@@ -554,6 +562,10 @@ table{display:block;overflow-x:auto;max-width:100%}
 .aero-progress{margin-bottom:12px}
 .aero-actions{display:flex;gap:10px}
 .aero-actions .btn{flex:1;min-height:52px;font-size:1.05rem;font-weight:850;border-radius:14px}
+
+.add-day-btn{width:100%;padding:14px;min-height:52px;margin:2px 0 12px;border-style:dashed}
+.plan-full .add-day-btn{margin-top:10px}
+.new-student-actions .big-action{flex:1 1 190px;padding:14px;min-height:52px}
 </style>
 </head>
 <body>
@@ -700,6 +712,22 @@ const METHODS = ["Séries fixas","Pirâmide crescente","Pirâmide decrescente","
 const GROUPS = ["Quadríceps","Glúteo","Posterior","Costas","Peitoral","Ombros","Bíceps","Tríceps","Panturrilha","Abdômen","Aeróbico","Outro"];
 const WEEKDAYS = ["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
 const WEEKDAYS_SHORT = ["Seg","Ter","Qua","Qui","Sex","Sáb","Dom"];
+/* Programação da semana: cada dia é id de treino, null (descanso total)
+   ou {rest:"active", note:"30 min caminhada"} (descanso ativo). Fica no
+   mesmo week_schedule (jsonb) — sem SQL novo; descanso antigo (null)
+   continua descanso total. */
+const ACTIVE_REST_VALUE="__descanso_ativo__";
+function isActiveRest(entry){ return !!(entry && typeof entry==="object" && entry.rest==="active"); }
+function activeRestNote(entry){ return isActiveRest(entry) ? String(entry.note||"").trim().slice(0,80) : ""; }
+function normalizeWeekEntry(entry){
+  if(isActiveRest(entry)) return {rest:"active", note:activeRestNote(entry)};
+  return (typeof entry==="string" && entry) ? entry : null;
+}
+function normalizeWeek(week){
+  const w=Array.isArray(week)?week.slice(0,7).map(normalizeWeekEntry):[];
+  while(w.length<7) w.push(null);
+  return w;
+}
 const EXERCISE_LIBRARY = {
   "Quadríceps":["Agachamento livre","Agachamento no Smith","Leg press 45°","Hack machine","Cadeira extensora","Afundo com halteres","Passada caminhando","Agachamento búlgaro","Sissy squat"],
   "Glúteo":["Elevação pélvica","Hip thrust na máquina","Búlgaro com halteres","Cadeira abdutora","Abdução na polia","Coice na polia","Agachamento sumô","Elevação pélvica unilateral"],
@@ -870,8 +898,7 @@ function normalizeDb(db){
       d.exercises.forEach(e=>{ e.sets=Math.round(clampNum(e.sets,1,20,3)); e.rest=Math.round(clampNum(e.rest,0,600,90));
         e.duration=Math.round(clampNum(e.duration,0,14400,0));
         e.video=safeHttpUrl(e.video); e.name=String(e.name||"Exercício").slice(0,120); }); });
-    x.week=Array.isArray(x.week)?x.week.slice(0,7):[];
-    while(x.week.length<7) x.week.push(null);
+    x.week=normalizeWeek(x.week);
     x.anamnesis=x.anamnesis&&typeof x.anamnesis==="object"?x.anamnesis:{};
     x.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},x.billing||{});
     if(!Array.isArray(x.billing.history)) x.billing.history=[];
@@ -1321,7 +1348,7 @@ async function syncStudentInner(st, opts){
       for(const re of (remoteEx||[])) if(!keepEx.has(re.id) && (st.knownExIds||[]).includes(re.id)){ const {error:dErr}=await sb.from("exercises").delete().eq("id", re.id); if(dErr) throw dErr; }
     }
     for(const rd of (remoteDays||[])) if(!keepDays.has(rd.id) && (st.knownDayIds||[]).includes(rd.id)){ const {error:dErr}=await sb.from("workout_days").delete().eq("id", rd.id); if(dErr) throw dErr; }
-    const weekRemote = (st.week||[]).map(id=>{ const d=st.days.find(x=>x.id===id); return d && isUuid(d.remoteId) ? d.remoteId : null; });
+    const weekRemote = (st.week||[]).map(entry=>{ if(isActiveRest(entry)) return {rest:"active",note:activeRestNote(entry)}; const d=st.days.find(x=>x.id===entry); return d && isUuid(d.remoteId) ? d.remoteId : null; });
     while(weekRemote.length<7) weekRemote.push(null);
     const {data:wUpd,error:wErr} = await sb.from("students").update({week_schedule:weekRemote.slice(0,7)}).eq("id", st.remoteId).select("id");
     if(wErr) throw wErr;
@@ -1561,7 +1588,7 @@ async function loadRemoteStudentsInner(){
         sets:re.sets, reps:re.rep_range, rest:re.rest_seconds, duration:re.duration_seconds||0, method:re.method, video:re.video_url||"", notes:re.notes||""}))
     }));
     const fresh={id:localId, remoteId:rs.id, name:rs.name, code:rs.access_code, divisionName:rs.division_name||"",
-      days:myDays, week:Array.isArray(rs.week_schedule)?rs.week_schedule:[null,null,null,null,null,null,null],
+      days:myDays, week:normalizeWeek(rs.week_schedule),
       plan:rs.plan||"", dueDate:rs.due_date||"", goal:rs.goal||"", restrictions:rs.restrictions||"", cycleStart:rs.cycle_start||"", anamnesis:rs.anamnesis||{}, billing:Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},rs.billing||{}), syncState:"ok", syncError:""};
     fresh.knownDayIds=myDays.map(d=>d.remoteId);
     fresh.knownExIds=myDays.flatMap(d=>d.exercises.map(e=>e.remoteId));
@@ -2565,7 +2592,7 @@ async function entrarComoAlunoInner(rawCode, viaConvite, attempt){
       st.days = (data.days||[]).map(d=>({id:d.id, remoteId:d.id, name:d.name,
         exercises:(d.exercises||[]).map(e=>({id:e.id, remoteId:e.id, name:e.name, group:e.muscle_group,
           sets:e.sets, reps:e.rep_range, rest:e.rest_seconds, duration:e.duration_seconds||0, method:e.method, video:e.video_url||"", notes:e.notes||""}))}));
-      st.week = Array.isArray(data.week_schedule) ? data.week_schedule : [null,null,null,null,null,null,null];
+      st.week = normalizeWeek(data.week_schedule);
       try{ localStorage.setItem("metodoRinviteCode", code); localStorage.removeItem("metodoRinviteExplicitAt"); }catch(e){}
       save();
       enter({role:"student", studentId:st.id});
@@ -3126,7 +3153,7 @@ async function refreshStudentData(){
     st.days=(data.days||[]).map(d=>({id:d.id,remoteId:d.id,name:d.name,
       exercises:(d.exercises||[]).map(e=>({id:e.id,remoteId:e.id,name:e.name,group:e.muscle_group,
         sets:e.sets,reps:e.rep_range,rest:e.rest_seconds,duration:e.duration_seconds||0,method:e.method,video:e.video_url||"",notes:e.notes||""}))}));
-    st.week=Array.isArray(data.week_schedule)?data.week_schedule:[null,null,null,null,null,null,null];
+    st.week=normalizeWeek(data.week_schedule);
     save();
     await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st),refreshPostural(st),refreshCheckinsHabits(st),refreshStudentLogs(st)]);
     await retryPendingAnamnesis(st); await retryPendingLogs();
@@ -3980,10 +4007,14 @@ function viewAlunos(){
   ${alunosAtencaoHtml()}
   <details class="card section"><summary>＋ Novo aluno</summary>
     <label>Nome <input id="newName" placeholder="Nome do aluno"></label>
-    <label>Divisão inicial <select id="newDivision">${DB.divisions.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join("")}<option value="">Começar do zero (sem treino)</option></select></label>
+    <label>Divisão inicial <select id="newDivision">${DB.divisions.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join("")}<option value="">🌱 Começar do zero (sem treino)</option></select></label>
     <div class="row"><button id="addStudent" class="btn primary">Adicionar</button></div>
-    ${DB.students.length?`<label>Copiar treino de<select id="copySource">${DB.students.map(x=>`<option value="${x.id}" ${x.id===currentStudentId?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
-    <div class="row"><button id="copyStudent" class="btn">Copiar treino para o novo aluno</button></div>`:""}
+    <p class="muted"><strong>Ou monte do seu jeito:</strong> comece sem herdar treino de ninguém ou copie de outro aluno.</p>
+    ${DB.students.length?`<label>Copiar treino de<select id="copySource">${DB.students.map(x=>`<option value="${x.id}" ${x.id===currentStudentId?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>`:""}
+    <div class="row new-student-actions">
+      <button id="startStudentZero" class="btn primary big-action">🌱 Começar do zero</button>
+      ${DB.students.length?`<button id="copyStudent" class="btn big-action">📋 Copiar treino para o novo aluno</button>`:""}
+    </div>
   </details>`;
 }
 function studentRow(s){
@@ -4011,6 +4042,17 @@ function bindAlunos(){
     const div=DB.divisions.find(d=>d.id===$("#newDivision").value);
     const st=ensurePlanDates(makeStudent(name, div||null)); applyLibraryVideos(st.days); DB.students.push(st); currentStudentId=st.id; selectedDayIdx=null; currentTab="treino"; save(); render(); syncStudent(st);
   };
+  const startZeroBtn=$("#startStudentZero");
+  if(startZeroBtn) startZeroBtn.onclick=()=>{
+    if(window.__addingStudent) return; window.__addingStudent=true;
+    setTimeout(()=>window.__addingStudent=false,1500);
+    const name=$("#newName").value.trim().slice(0,80);
+    if(!name){ window.__addingStudent=false; return toast("Digite o nome do aluno"); }
+    /* Novo de verdade: nenhum dia, exercício, semana ou dado de outro aluno. */
+    const st=ensurePlanDates(makeStudent(name,null));
+    st.divisionName="Do zero";
+    DB.students.push(st); currentStudentId=st.id; selectedDayIdx=null; planViewMode="dia"; currentTab="treino"; save(); render(); syncStudent(st);
+  };
   const copyBtn=$("#copyStudent");
   if(copyBtn) copyBtn.onclick=()=>{
     if(window.__addingStudent) return; window.__addingStudent=true;
@@ -4023,7 +4065,7 @@ function bindAlunos(){
     st.days=JSON.parse(JSON.stringify(src.days||[]));
     st.days.forEach(d=>{d.id=uid();delete d.remoteId;d.exercises.forEach(e=>{e.id=uid();delete e.remoteId;e.notes="";});});
     const idMap={}; (src.days||[]).forEach((d,i)=>idMap[d.id]=st.days[i]&&st.days[i].id);
-    st.week=(src.week||[]).map(id=>idMap[id]||null); while(st.week.length<7) st.week.push(null);
+    st.week=normalizeWeek((src.week||[]).map(entry=>isActiveRest(entry)?{rest:"active",note:activeRestNote(entry)}:(idMap[entry]||null)));
     ensurePlanDates(st);
     applyLibraryVideos(st.days); DB.students.push(st); currentStudentId=st.id; selectedDayIdx=null; currentTab="treino"; save(); render(); syncStudent(st);
   };
@@ -4300,21 +4342,31 @@ function bindBiblioteca(){
 function todayDayId(st){
   const dow=(new Date().getDay()+6)%7; return st.week[dow];
 }
-function weekDayName(st,i){ const d=st.days.find(x=>x.id===st.week[i]); return d?d.name:"Descanso"; }
+function weekDayName(st,i){
+  const entry=(st.week||[])[i];
+  const d=st.days.find(x=>x.id===entry);
+  if(d) return d.name;
+  if(isActiveRest(entry)){ const note=activeRestNote(entry); return "🚶 Descanso ativo"+(note?" — "+note:""); }
+  return "😴 Descanso total";
+}
 function viewWeekRoutine(st,dow){
   return `<div class="week-list" id="weekList" aria-label="Rotina da semana">
   ${WEEKDAYS.map((w,i)=>{
-    const d=st.days.find(x=>x.id===st.week[i]);
-    return `<div class="week-row ${i===dow?"today":""} ${d?"":"is-rest"}" data-week-row="${i}">
+    const entry=(st.week||[])[i];
+    const d=st.days.find(x=>x.id===entry);
+    const ativo=isActiveRest(entry), note=activeRestNote(entry);
+    const label=d?esc(d.name):ativo?"🚶 Descanso ativo":"😴 Descanso total";
+    return `<div class="week-row ${i===dow?"today":""} ${d?"":ativo?"is-active-rest":"is-rest"}" data-week-row="${i}">
       <span class="week-weekday">${WEEKDAYS_SHORT[i]}${i===dow?`<small>hoje</small>`:""}</span>
       <div class="week-slot" data-week-slot="${i}">
-        ${isTrainer()?`<span class="drag-handle" data-drag-week="${i}" role="button" tabindex="0" aria-label="Arrastar ${d?esc(d.name):"descanso"} de ${w} para outro dia da semana" title="Arraste para trocar de dia">⠿</span>`:""}
-        <strong class="week-training">${d?esc(d.name):"😌 Descanso"}</strong>
+        ${isTrainer()?`<span class="drag-handle" data-drag-week="${i}" role="button" tabindex="0" aria-label="Arrastar ${esc(weekDayName(st,i))} de ${w} para outro dia da semana" title="Arraste para trocar de dia">⠿</span>`:""}
+        <span class="week-training-wrap"><strong class="week-training">${label}</strong>${ativo&&note&&!isTrainer()?`<small class="week-note">${esc(note)}</small>`:""}</span>
       </div>
-      ${isTrainer()?`<select class="week-select" data-week="${i}" aria-label="Treino de ${w}"><option value="">Descanso</option>${st.days.map(x=>`<option value="${x.id}" ${st.week[i]===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`:""}
+      ${isTrainer()?`<select class="week-select" data-week="${i}" aria-label="Treino ou descanso de ${w}"><option value="" ${!d&&!ativo?"selected":""}>😴 Descanso total</option><option value="${ACTIVE_REST_VALUE}" ${ativo?"selected":""}>🚶 Descanso ativo</option>${st.days.map(x=>`<option value="${esc(x.id)}" ${entry===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`:""}
+      ${isTrainer()&&ativo?`<label class="week-note-edit">Orientação do descanso ativo<input data-week-note="${i}" maxlength="80" value="${esc(note)}" placeholder="Ex.: 30 min caminhada, mobilidade leve" aria-label="Orientação do descanso ativo de ${w}"></label>`:""}
     </div>`;
   }).join("")}</div>
-  ${isTrainer()?`<p class="muted week-hint">Arraste ⠿ para trocar o treino de dia — soltar sobre outro dia troca os dois. O menu ao lado atribui ou deixa descanso.</p>`:""}`;
+  ${isTrainer()?`<p class="muted week-hint">Arraste ⠿ para trocar o dia — soltar sobre outro dia troca os dois. No menu à direita: treino, 🚶 descanso ativo ou 😴 descanso total.</p>`:""}`;
 }
 function moverTreinoSemana(st, from, to){
   if(from===to || from<0 || to<0 || from>6 || to>6) return false;
@@ -4910,15 +4962,14 @@ function viewTreino(){
       <div class="row plan-actions">
         <button class="btn big-action" id="editDivision">✏️ Editar / trocar divisão</button>
         <button class="btn big-action" id="editExercisesTop">✏️ Editar exercícios</button>
-        ${st.days.length?`<button class="btn big-action" id="addDayTop">➕ Novo dia de treino</button>`:""}
         ${payLinkFor(st)?`<a class="btn big-action" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Planos e pagamentos</a>`:""}
       </div>
     </details>`:""}
     ${profileShortcuts(st,"treino")}
-    ${st.days.length && (!isTrainer()||planViewMode==="dia")?`<div class="day-chips" role="tablist" aria-label="Treinos separados por dia">${st.days.map((d,i)=>`<span class="day-chip-wrap"><button class="btn day-chip ${i===selectedDayIdx?"active":""}" data-day-chip="${i}" role="tab" aria-selected="${i===selectedDayIdx}"><strong>${esc(d.name)}</strong>${st.week.includes(d.id)?`<small>${WEEKDAYS.filter((w,wi)=>st.week[wi]===d.id).join(", ")}</small>`:""}</button>${dayMenuButton(d,i)}</span>`).join("")}</div>`
-    :st.days.length?"":`<div class="empty-plan"><h3>Sem planejamento ainda</h3>
+    ${st.days.length && (!isTrainer()||planViewMode==="dia")?`<div class="day-chips" role="tablist" aria-label="Treinos separados por dia">${st.days.map((d,i)=>`<span class="day-chip-wrap"><button class="btn day-chip ${i===selectedDayIdx?"active":""}" data-day-chip="${i}" role="tab" aria-selected="${i===selectedDayIdx}"><strong>${esc(d.name)}</strong>${st.week.includes(d.id)?`<small>${WEEKDAYS.filter((w,wi)=>st.week[wi]===d.id).join(", ")}</small>`:""}</button>${dayMenuButton(d,i)}</span>`).join("")}</div>${isTrainer()?`<button class="btn big-action add-day-btn" data-add-day>➕ Adicionar treino</button>`:""}`
+    :st.days.length?(isTrainer()?`<button class="btn big-action add-day-btn" data-add-day>➕ Adicionar treino</button>`:""):`<div class="empty-plan"><h3>Sem planejamento ainda</h3>
       ${isTrainer()?`<button class="btn primary big-action" id="emptyDivision">📋 Escolher divisão pronta</button>
-      <button class="btn big-action" id="emptyAddDay">➕ Criar primeiro dia</button>`:""}</div>`}
+      <button class="btn big-action" data-add-day>➕ Criar primeiro dia</button>`:""}</div>`}
     <details class="more"${isTrainer()?" open":""}><summary>Programação da semana</summary>
     ${viewWeekRoutine(st,dow)}
     </details>
@@ -4928,14 +4979,16 @@ function viewTreino(){
     </div>`:""}
   </div>
   ${isTrainer()&&planViewMode==="completo"&&st.days.length?viewPlanejamentoCompleto(st)
-  :(!isTrainer()&&st.days.length&&selectedDayIdx<0)?'<div class="card">Hoje é descanso. 😌 Toque num treino acima se quiser ver outro dia.</div>'
+  :(!isTrainer()&&st.days.length&&selectedDayIdx<0)?(isActiveRest((st.week||[])[dow])
+      ?`<div class="card active-rest-today"><h2>🚶 Hoje é descanso ativo</h2><p>${esc(activeRestNote((st.week||[])[dow])||"Caminhada leve, cardio leve ou mobilidade — sem forçar.")}</p><p class="muted">Toque num treino acima se quiser ver outro dia.</p></div>`
+      :'<div class="card">Hoje é descanso total. 😴 Toque num treino acima se quiser ver outro dia.</div>')
   :day?`<div class="card day-panel" id="dayCard">${divisionBadge(st)}${isTrainer()?`<div class="row day-panel-head"><input class="day-name-input" data-plan-day-name="${selectedDayIdx}" value="${esc(day.name)}" aria-label="Nome do treino (editável)" title="Nome do treino — toque para editar">${dayMenuButton(day,selectedDayIdx)}</div>`:`<h2>${esc(day.name)}</h2>`}
     <button class="btn primary big exec-start" id="startExec">▶️ Executar treino</button>
     <div id="exList">${day.exercises.map((e,i)=>exerciseCard(st,day,e,i)).join("")||'<p class="muted">Sem exercícios neste dia.</p>'}</div>
     ${isTrainer()?`<button class="btn" id="addExercise">➕ Acrescentar exercício</button>`:""}
     <div class="finish-box"><button class="btn primary big" id="finishWorkout">✅ Finalizar treino</button>
     <input id="sessionComment" placeholder="Comentário do treino (opcional)" aria-label="Comentário do treino"></div>
-  </div>`:(st.days.length?'<div class="card">Hoje é descanso. 😌</div>':"")}
+  </div>`:(st.days.length?(isActiveRest((st.week||[])[dow])?`<div class="card active-rest-today"><h2>🚶 Hoje é descanso ativo</h2><p>${esc(activeRestNote((st.week||[])[dow])||"Caminhada leve, cardio leve ou mobilidade — sem forçar.")}</p></div>`:'<div class="card">Hoje é descanso total. 😴</div>'):"")}
   <div class="print-only">${planejamentoHtml(st)}</div>`;
 }
 function videoLinkRow(e){
@@ -4989,6 +5042,7 @@ function viewPlanejamentoCompleto(st){
       </div>
       ${collapsed?"":`<div class="plan-day-body">${d.exercises.map((e,i)=>planExerciseRow(st,d,e,i)).join("")||'<p class="muted">Sem exercícios neste dia.</p>'}</div>`}
     </section>`;}).join("")}
+    <button class="btn big-action add-day-btn" data-add-day>➕ Adicionar treino</button>
   </div>`;
 }
 function lastLog(studentId, exerciseName){
@@ -5456,13 +5510,34 @@ function bindTreino(){
     toast(ok?"💳 Datas do plano de "+st.name+" salvas no banco.":"⚠️ Datas salvas só neste aparelho: "+(st.billingSyncError||st.syncError||"toque em 💾 Salvar."));
     render();
   };
-  document.querySelectorAll("[data-week]").forEach(sel=>sel.onchange=()=>{st.week[+sel.dataset.week]=sel.value||null;save();render();syncSoon(st,WEEKDAYS[+sel.dataset.week]+": "+weekDayName(st,+sel.dataset.week)+" ✓");});
+  document.querySelectorAll("[data-week]").forEach(sel=>sel.onchange=()=>{
+    const i=+sel.dataset.week;
+    st.week=normalizeWeek(st.week);
+    if(sel.value===ACTIVE_REST_VALUE) st.week[i]={rest:"active",note:activeRestNote(st.week[i])};
+    else st.week[i]=sel.value||null;
+    save();render();syncSoon(st,WEEKDAYS[i]+": "+weekDayName(st,i)+" ✓");
+  });
+  document.querySelectorAll("[data-week-note]").forEach(inp=>inp.onchange=()=>{
+    const i=+inp.dataset.weekNote;
+    if(!isActiveRest((st.week||[])[i])) return;
+    st.week[i]={rest:"active",note:String(inp.value||"").trim().slice(0,80)};
+    save();render();syncSoon(st,WEEKDAYS[i]+": "+weekDayName(st,i)+" ✓");
+  });
   bindWeekDrag(st);
   document.querySelectorAll("[data-print-pdf]").forEach(b=>b.onclick=()=>abrirPlanejamentoPdf(st));
   document.querySelectorAll("[data-rename-student-division]").forEach(b=>b.onclick=async()=>{const n=prompt("Nome da divisão (mantém a estrutura):",st.divisionName||"");if(n&&n.trim()){st.divisionName=n.trim();save();render();const ok=await syncStudent(st,{silent:true});toast(ok?"Divisão renomeada e salva ✓":"⚠️ Renomeada só neste aparelho.");}});
-  const criarDia=()=>{const n=prompt("Nome do novo dia de treino:","Novo treino");if(n){st.days.push({id:uid(),name:n,exercises:[]});selectedDayIdx=st.days.length-1;save();render();syncStudent(st);}};
-  const addDayTop=$("#addDayTop"); if(addDayTop) addDayTop.onclick=criarDia;
-  const emptyAddDay=$("#emptyAddDay"); if(emptyAddDay) emptyAddDay.onclick=criarDia;
+  const criarDia=()=>{
+    const letra=String.fromCharCode(65+st.days.length);
+    const sugestao=st.days.length?letra+" — Novo treino":"Novo treino";
+    const n=prompt("Nome do novo treino (dá para editar depois tocando no nome):",sugestao);
+    if(!n||!n.trim()) return;
+    st.days.push({id:uid(),name:n.trim(),exercises:[]});
+    selectedDayIdx=st.days.length-1; planViewMode="dia";
+    save(); render(); syncStudent(st);
+    toast("Treino criado ✓ Acrescente os exercícios e atribua o dia na Programação da semana.");
+    const inp=document.querySelector(".day-name-input"); if(inp){ inp.scrollIntoView&&inp.scrollIntoView({behavior:"smooth",block:"center"}); }
+  };
+  document.querySelectorAll("[data-add-day]").forEach(b=>b.onclick=criarDia);
   const irDivisoes=()=>{currentTab="divisoes";render();window.scrollTo(0,0);};
   const editDivision=$("#editDivision"); if(editDivision) editDivision.onclick=irDivisoes;
   const emptyDivision=$("#emptyDivision"); if(emptyDivision) emptyDivision.onclick=irDivisoes;
@@ -6650,6 +6725,8 @@ async function restaurarSessaoOuConvite(){
 }
 bootStarted=true;
 restaurarSessaoOuConvite();
+
+
 </script>
 <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
