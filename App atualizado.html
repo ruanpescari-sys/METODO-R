@@ -463,6 +463,14 @@ body.pdf-open{overflow:hidden}
 .sets-del{font-size:1rem}
 .sets-btn:disabled{opacity:.35}
 .exec-card .sets-control{justify-content:center;margin:10px 0 4px}
+
+/* Mais (treinador): Divisões e Vídeos fora da barra principal */
+.mais-menu{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.mais-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:16px;min-height:64px}
+.mais-item>span:first-child{font-size:1.5rem;line-height:1}
+.mais-item>span:nth-child(2){flex:1;display:flex;flex-direction:column;gap:2px}
+.mais-item small{color:var(--muted)}
+.mais-back{margin:0 0 10px}
 </style>
 </head>
 <body>
@@ -1236,14 +1244,13 @@ async function loadRemoteStudents(){
     exerciseName:l.exercise_name, group:l.muscle_group, date:l.log_date, setIndex:l.set_index,
     load:+l.load_kg, reps:l.reps, rir:l.rir}));
   DB.logs = DB.logs.concat(keepLocal(prevLogs,x=>x.studentId+"|"+(x.exerciseId||x.exerciseName)+"|"+x.date+"|"+x.setIndex,DB.logs));
-  DB.sessions = (sessions||[]).map(x=>({id:x.id, studentId:localIdByRemote[x.student_id], date:x.session_date, dayName:x.day_name, comment:x.comment||""}));
-  DB.sessions = DB.sessions.concat(keepLocal(prevSessions,x=>x.studentId+"|"+x.date,DB.sessions));
-  DB.checkins = (checkins||[]).map(c=>({id:c.id, studentId:localIdByRemote[c.student_id], date:c.checkin_date,
-    weight:c.weight_kg, pain:c.muscle_pain, joint:c.joint_pain, sleep:c.sleep_score, thigh:c.thigh_cm, hip:c.hip_cm, waist:c.waist_cm, fat:c.body_fat_pct}));
-  DB.checkins = DB.checkins.concat(keepLocal(prevCheckins,x=>x.studentId+"|"+x.date,DB.checkins));
-  DB.habits = (habits||[]).map(h=>({id:h.id, studentId:localIdByRemote[h.student_id], date:h.habit_date,
-    cardio:h.cardio_min, steps:h.steps, water:h.water_cups, sleepH:h.sleep_hours}));
-  DB.habits = DB.habits.concat(keepLocal(prevHabits,x=>x.studentId+"|"+x.date,DB.habits));
+  const codeByLocal={}; DB.students.forEach(x=>{ codeByLocal[x.id]=x.code; });
+  DB.sessions = (sessions||[]).map(x=>sessionFromRemote(x, localIdByRemote[x.student_id], codeByLocal[localIdByRemote[x.student_id]]));
+  DB.sessions = mergePendingDaily(DB.sessions, prevSessions, ["dayName","comment"], studentIdsNow);
+  DB.checkins = (checkins||[]).map(c=>checkinFromRemote(c, localIdByRemote[c.student_id], codeByLocal[localIdByRemote[c.student_id]]));
+  DB.checkins = mergePendingDaily(DB.checkins, prevCheckins, CHECKIN_FIELDS, studentIdsNow);
+  DB.habits = (habits||[]).map(h=>habitFromRemote(h, localIdByRemote[h.student_id], codeByLocal[localIdByRemote[h.student_id]]));
+  DB.habits = mergePendingDaily(DB.habits, prevHabits, HABIT_FIELDS, studentIdsNow);
   DB.comments = (comments||[]).map(c=>commentFromRemote(c, localIdByRemote[c.student_id]));
   /* Comentários locais ainda não sincronizados ficam e são reenviados
      abaixo; client_id impede duplicar os que já gravaram. */
@@ -1269,6 +1276,7 @@ async function loadRemoteStudents(){
   await loadVideoLibrary();
   await syncPendingStudents();
   await retryPendingComments();
+  await retryPendingAcomp();
 }
 async function syncSetLog(st, e, si, load, reps, rir){
   if(!sb) return;
@@ -1508,12 +1516,290 @@ async function markExerciseCommentsRead(st, e){
     }catch(err){ console.warn("markExerciseCommentsRead",err); }
   }
 }
+/* ---------- Check-in, hábitos/ciclo e treino finalizado sincronizados ----------
+   Treinador grava direto em checkins / daily_habits / workout_sessions
+   (RLS: só próprios alunos) e students.cycle_start; aluno lê/grava
+   pelas RPCs student_checkins / student_save_checkin / student_habits /
+   student_save_habits / student_save_session
+   (supabase/checkin-habitos-sessao.sql), que validam o código do
+   convite no servidor. Um registro por dia (upsert por aluno+data):
+   reenviar pendente antigo não duplica e campo vazio não apaga o que
+   já gravou. syncState "erro"/"pendente" (ou id ainda local, de antes
+   desta sincronização) = pendente: fica neste aparelho, aparece como
+   "só neste aparelho" e é reenviado ao entrar, voltar e no refresh. */
+const CHECKIN_FIELDS=["weight","pain","joint","sleep","thigh","hip","waist","fat"];
+const HABIT_FIELDS=["cardio","steps","water","sleepH"];
+const numOrNull=v=>(v===null||v===undefined||v==="")?null:+v;
+function checkinFromRemote(r, studentId, studentCode){
+  return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.checkin_date,
+    weight:numOrNull(r.weight_kg), pain:numOrNull(r.muscle_pain), joint:numOrNull(r.joint_pain),
+    sleep:numOrNull(r.sleep_score), thigh:numOrNull(r.thigh_cm), hip:numOrNull(r.hip_cm),
+    waist:numOrNull(r.waist_cm), fat:numOrNull(r.body_fat_pct), syncState:"ok", syncError:""};
+}
+function habitFromRemote(r, studentId, studentCode){
+  return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.habit_date,
+    cardio:numOrNull(r.cardio_min), steps:numOrNull(r.steps), water:numOrNull(r.water_cups),
+    sleepH:numOrNull(r.sleep_hours), syncState:"ok", syncError:""};
+}
+function sessionFromRemote(r, studentId, studentCode){
+  return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.session_date,
+    dayName:r.day_name||"", comment:r.comment||"", syncState:"ok", syncError:""};
+}
+function isPendingDaily(x){
+  return !!x && (x.syncState==="erro" || x.syncState==="pendente" || !isUuid(x.remoteId||x.id));
+}
+/* Junta pendentes locais (inclusive os de antes desta sincronização,
+   sem syncState) com o que veio do banco: mesmo aluno+dia vira uma
+   linha só — valores pendentes preenchidos prevalecem na tela e a
+   linha segue pendente para reenviar sem duplicar. */
+function mergePendingDaily(remoteArr, prevArr, fields, studentIdsNow){
+  const out=(remoteArr||[]).slice();
+  const byKey={}; out.forEach(x=>{ byKey[x.studentId+"|"+x.date]=x; });
+  (prevArr||[]).forEach(x=>{
+    if(!x || !x.date) return;
+    if(studentIdsNow && !studentIdsNow.has(x.studentId)) return;
+    if(!isPendingDaily(x)) return;
+    const remote=byKey[x.studentId+"|"+x.date];
+    if(remote){
+      fields.forEach(f=>{ if(x[f]!==null && x[f]!==undefined && x[f]!=="") remote[f]=x[f]; });
+      remote.syncState="pendente"; remote.syncError=x.syncError||"";
+    } else {
+      const copy={...x, syncState:x.syncState==="ok"?"pendente":(x.syncState||"pendente")};
+      out.push(copy); byKey[copy.studentId+"|"+copy.date]=copy;
+    }
+  });
+  return out.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+}
+function traduzErroAcomp(err){
+  const msg=String((err && err.message)||err||"");
+  if(faltaSchemaBanco(err,["student_checkins","student_save_checkin","student_habits","student_save_habits","student_save_session","checkins_student_date_uidx"])
+     || /no unique|on conflict|checkins_student_date/i.test(msg))
+    return "rode supabase/checkin-habitos-sessao.sql no SQL Editor do Supabase (uma vez só).";
+  return traduzErroSync(err);
+}
+async function ensureStudentInDb(st){
+  if(isUuid(st.remoteId)) return true;
+  await syncStudent(st,{silent:true,render:false});
+  return isUuid(st.remoteId);
+}
+async function syncCheckin(st, c){
+  if(!sb){ c.syncState="ok"; c.syncError=""; save(); return true; } // demonstração local
+  try{
+    if(session && session.role==="student"){
+      const {data,error}=await comTimeout(sb.rpc("student_save_checkin",
+        {p_code:st.code, p_date:c.date, p_weight_kg:numOrNull(c.weight),
+         p_muscle_pain:numOrNull(c.pain), p_joint_pain:numOrNull(c.joint),
+         p_sleep_score:numOrNull(c.sleep), p_thigh_cm:numOrNull(c.thigh),
+         p_hip_cm:numOrNull(c.hip), p_waist_cm:numOrNull(c.waist),
+         p_body_fat_pct:numOrNull(c.fat)}),20000);
+      if(error || !data) throw error || new Error("student_save_checkin retornou vazio");
+      Object.assign(c, checkinFromRemote(data, st.id, st.code));
+    } else if(trainerUser){
+      if(!await ensureStudentInDb(st)) throw new Error("Aluno ainda não salvo no banco.");
+      const {data:existing,error:selErr}=await comTimeout(sb.from("checkins").select("*")
+        .eq("student_id",st.remoteId).eq("checkin_date",c.date).maybeSingle(),20000);
+      if(selErr) throw selErr;
+      const old=existing?checkinFromRemote(existing, st.id, st.code):{};
+      const merged={}; CHECKIN_FIELDS.forEach(f=>{ merged[f]=numOrNull(c[f])!==null?numOrNull(c[f]):numOrNull(old[f]); });
+      const {data,error}=await comTimeout(sb.from("checkins").upsert(
+        {student_id:st.remoteId, checkin_date:c.date, weight_kg:merged.weight,
+         muscle_pain:merged.pain, joint_pain:merged.joint, sleep_score:merged.sleep,
+         thigh_cm:merged.thigh, hip_cm:merged.hip, waist_cm:merged.waist, body_fat_pct:merged.fat},
+        {onConflict:"student_id,checkin_date"}).select("*").single(),20000);
+      if(error) throw error;
+      Object.assign(c, checkinFromRemote(data, st.id, st.code));
+    } else throw new Error("Entre como treinador ou pelo convite do aluno para salvar.");
+    c.syncState="ok"; c.syncError=""; save();
+    return true;
+  }catch(err){
+    console.warn("syncCheckin",err);
+    c.syncState="erro"; c.syncError=traduzErroAcomp(err); save();
+    return false;
+  }
+}
+async function syncHabits(st, h){
+  if(!sb){ h.syncState="ok"; h.syncError=""; st.cycleSyncState="ok"; st.cycleSyncError=""; save(); return true; }
+  try{
+    if(session && session.role==="student"){
+      const {data,error}=await comTimeout(sb.rpc("student_save_habits",
+        {p_code:st.code, p_date:h.date, p_cardio_min:numOrNull(h.cardio),
+         p_steps:numOrNull(h.steps), p_water_cups:numOrNull(h.water),
+         p_sleep_hours:numOrNull(h.sleepH),
+         p_cycle_start:st.cycleStart||null, p_update_cycle:true}),20000);
+      if(error || !data) throw error || new Error("student_save_habits retornou vazio");
+      Object.assign(h, habitFromRemote(data, st.id, st.code));
+      if(data.cycle_start!==undefined) st.cycleStart=data.cycle_start||"";
+    } else if(trainerUser){
+      if(!await ensureStudentInDb(st)) throw new Error("Aluno ainda não salvo no banco.");
+      const {data:existing,error:selErr}=await comTimeout(sb.from("daily_habits").select("*")
+        .eq("student_id",st.remoteId).eq("habit_date",h.date).maybeSingle(),20000);
+      if(selErr) throw selErr;
+      const old=existing?habitFromRemote(existing, st.id, st.code):{};
+      const merged={}; HABIT_FIELDS.forEach(f=>{ merged[f]=numOrNull(h[f])!==null?numOrNull(h[f]):numOrNull(old[f]); });
+      const {data,error}=await comTimeout(sb.from("daily_habits").upsert(
+        {student_id:st.remoteId, habit_date:h.date, cardio_min:merged.cardio,
+         steps:merged.steps, water_cups:merged.water, sleep_hours:merged.sleepH},
+        {onConflict:"student_id,habit_date"}).select("*").single(),20000);
+      if(error) throw error;
+      Object.assign(h, habitFromRemote(data, st.id, st.code));
+      const {error:cycleErr}=await comTimeout(sb.from("students")
+        .update({cycle_start:st.cycleStart||null}).eq("id",st.remoteId),20000);
+      if(cycleErr) throw cycleErr;
+    } else throw new Error("Entre como treinador ou pelo convite do aluno para salvar.");
+    h.syncState="ok"; h.syncError=""; st.cycleSyncState="ok"; st.cycleSyncError=""; save();
+    return true;
+  }catch(err){
+    console.warn("syncHabits",err);
+    h.syncState="erro"; h.syncError=traduzErroAcomp(err);
+    st.cycleSyncState="erro"; st.cycleSyncError=h.syncError; save();
+    return false;
+  }
+}
+async function syncSessionRecord(st, sess){
+  if(!sb){ sess.syncState="ok"; sess.syncError=""; save(); return true; }
+  try{
+    if(session && session.role==="student"){
+      const {data,error}=await comTimeout(sb.rpc("student_save_session",
+        {p_code:st.code, p_date:sess.date, p_day_name:sess.dayName||"",
+         p_comment:sess.comment||""}),20000);
+      if(error || !data) throw error || new Error("student_save_session retornou vazio");
+      Object.assign(sess, sessionFromRemote(data, st.id, st.code));
+    } else if(trainerUser){
+      if(!await ensureStudentInDb(st)) throw new Error("Aluno ainda não salvo no banco.");
+      const {data:existing,error:selErr}=await comTimeout(sb.from("workout_sessions").select("*")
+        .eq("student_id",st.remoteId).eq("session_date",sess.date).maybeSingle(),20000);
+      if(selErr) throw selErr;
+      const {data,error}=await comTimeout(sb.from("workout_sessions").upsert(
+        {student_id:st.remoteId, session_date:sess.date,
+         day_name:sess.dayName||(existing?existing.day_name:"")||"",
+         comment:sess.comment||(existing?existing.comment:"")||""},
+        {onConflict:"student_id,session_date"}).select("*").single(),20000);
+      if(error) throw error;
+      Object.assign(sess, sessionFromRemote(data, st.id, st.code));
+    } else throw new Error("Entre como treinador ou pelo convite do aluno para salvar.");
+    sess.syncState="ok"; sess.syncError=""; save();
+    return true;
+  }catch(err){
+    console.warn("syncSessionRecord",err);
+    sess.syncState="erro"; sess.syncError=traduzErroAcomp(err); save();
+    return false;
+  }
+}
+/* Finalizar treino: a sessão de hoje (já criada na tela) grava no banco
+   também quando quem finaliza é o aluno — é isso que alimenta o
+   "treinou hoje" e o aviso do treinador. Falha não atrapalha finalizar:
+   avisa que ficou neste aparelho e reenvia depois. */
 async function syncSession(st, dayName, comment){
-  if(!sb || !trainerUser || !isUuid(st.remoteId)) return;
-  const {error} = await sb.from("workout_sessions").upsert(
-    {student_id:st.remoteId, session_date:todayISO(), day_name:dayName, comment},
-    {onConflict:"student_id,session_date"});
-  if(error) console.warn("syncSession", error);
+  DB.sessions=DB.sessions||[];
+  let sess=DB.sessions.find(s=>s.studentId===st.id && s.date===todayISO());
+  if(!sess){
+    sess={id:uid(), studentId:st.id, studentCode:st.code, date:todayISO(),
+      dayName:dayName||"", comment:comment||""};
+    DB.sessions.push(sess);
+  }
+  sess.dayName=dayName||sess.dayName||"";
+  if(comment) sess.comment=comment;
+  sess.studentCode=st.code;
+  sess.syncState=sb?"pendente":"ok"; sess.syncError="";
+  save();
+  const ok=await syncSessionRecord(st, sess);
+  if(ok) knownSessionIds.add(sess.id);
+  if(!ok) toast("⚠️ Treino finalizado neste aparelho, mas ainda não chegou ao treinador: "
+    +(sess.syncError||"tente de novo ao reabrir o app."));
+  renderBackground();
+  return ok;
+}
+let retryingAcomp=false;
+async function retryPendingAcomp(onlyStudent){
+  if(!sb || !session || retryingAcomp) return 0;
+  retryingAcomp=true;
+  let sent=0;
+  try{
+    const students=onlyStudent ? [onlyStudent]
+      : session.role==="student" ? DB.students.filter(s=>s.id===session.studentId)
+      : DB.students.filter(s=>isUuid(s.remoteId));
+    for(const st of students){
+      for(const c of (DB.checkins||[]).filter(x=>x.studentId===st.id && isPendingDaily(x)))
+        if(await syncCheckin(st,c)) sent++;
+      for(const h of (DB.habits||[]).filter(x=>x.studentId===st.id && isPendingDaily(x)))
+        if(await syncHabits(st,h)) sent++;
+      /* Ciclo pendente sem hábito pendente (ex.: hábito já gravou e só o
+         cycle_start falhou numa versão anterior): reenvia junto do
+         hábito de hoje, criando um vazio se não houver. */
+      if(st.cycleSyncState==="erro" && !(DB.habits||[]).some(x=>x.studentId===st.id && isPendingDaily(x))){
+        let h=(DB.habits||[]).find(x=>x.studentId===st.id && x.date===todayISO());
+        if(!h){
+          h={id:uid(), studentId:st.id, studentCode:st.code, date:todayISO(),
+            cardio:null, steps:null, water:null, sleepH:null, syncState:"pendente"};
+          DB.habits=DB.habits||[]; DB.habits.push(h); save();
+        }
+        if(await syncHabits(st,h)) sent++;
+      }
+      for(const sess of (DB.sessions||[]).filter(x=>x.studentId===st.id && isPendingDaily(x)))
+        if(await syncSessionRecord(st,sess)){ sent++; knownSessionIds.add(sess.id); } // pendente deste aparelho não vira aviso novo
+    }
+  }finally{ retryingAcomp=false; }
+  if(sent) renderBackground();
+  return sent;
+}
+/* Aluno carrega check-ins, hábitos e cycle_start do banco (ao entrar,
+   voltar e no refresh de 60s); pendentes locais são preservados e
+   reenviados sem duplicar. Treinador lê direto das tabelas. */
+async function refreshCheckinsHabits(st){
+  if(!st || !sb || !session) return false;
+  try{
+    let checkinRows=null, habitRows=null, remoteCycle;
+    if(session.role==="student"){
+      const [ck,hb]=await Promise.all([
+        comTimeout(sb.rpc("student_checkins",{p_code:st.code}),20000),
+        comTimeout(sb.rpc("student_habits",{p_code:st.code}),20000)]);
+      if(ck.error) throw ck.error;
+      if(hb.error) throw hb.error;
+      if(!ck.data || !hb.data) throw new Error("check-in/hábitos retornaram vazio");
+      checkinRows=ck.data; habitRows=hb.data.habits||[]; remoteCycle=hb.data.cycle_start||"";
+    } else if(trainerUser && isUuid(st.remoteId)){
+      const [ck,hb,stu]=await Promise.all([
+        comTimeout(sb.from("checkins").select("*").eq("student_id",st.remoteId).order("checkin_date"),20000),
+        comTimeout(sb.from("daily_habits").select("*").eq("student_id",st.remoteId).order("habit_date"),20000),
+        comTimeout(sb.from("students").select("cycle_start").eq("id",st.remoteId).maybeSingle(),20000)]);
+      if(ck.error) throw ck.error;
+      if(hb.error) throw hb.error;
+      checkinRows=ck.data||[]; habitRows=hb.data||[];
+      remoteCycle=stu.data ? (stu.data.cycle_start||"") : undefined;
+    } else return false;
+    const prevCheckins=(DB.checkins||[]).filter(x=>x.studentId===st.id);
+    const prevHabits=(DB.habits||[]).filter(x=>x.studentId===st.id);
+    DB.checkins=(DB.checkins||[]).filter(x=>x.studentId!==st.id).concat(
+      mergePendingDaily(checkinRows.map(r=>checkinFromRemote(r, st.id, st.code)), prevCheckins, CHECKIN_FIELDS, null));
+    DB.habits=(DB.habits||[]).filter(x=>x.studentId!==st.id).concat(
+      mergePendingDaily(habitRows.map(r=>habitFromRemote(r, st.id, st.code)), prevHabits, HABIT_FIELDS, null));
+    /* cycle_start: pendente local (inclusive o de antes desta
+       sincronização, ainda sem marca) prevalece e é reenviado; sem
+       pendência, vale o que está no banco. */
+    if(remoteCycle!==undefined){
+      const cyclePending=st.cycleSyncState==="erro" || st.cycleSyncState==="pendente"
+        || (st.cycleStart && st.cycleStart!==remoteCycle && st.cycleSyncState!=="ok"
+            && prevHabits.some(x=>isPendingDaily(x)));
+      if(cyclePending){
+        st.cycleSyncState="erro";
+        if(!prevHabits.some(x=>isPendingDaily(x)) && !(DB.habits||[]).some(x=>x.studentId===st.id && isPendingDaily(x))){
+          DB.habits.push({id:uid(), studentId:st.id, studentCode:st.code, date:todayISO(),
+            cardio:null, steps:null, water:null, sleepH:null, syncState:"pendente"});
+        }
+      } else {
+        st.cycleStart=remoteCycle; st.cycleSyncState="ok"; st.cycleSyncError="";
+      }
+    }
+    save();
+    await retryPendingAcomp(st);
+    return true;
+  }catch(e){
+    console.warn("refreshCheckinsHabits",e);
+    /* Leitura falhou (ex.: SQL novo ainda não rodado): pendentes tentam
+       enviar mesmo assim e ficam marcados com o motivo na tela. */
+    await retryPendingAcomp(st);
+    return false;
+  }
 }
 
 /* ---------- Login ---------- */
@@ -1629,6 +1915,7 @@ async function entrarComoAluno(rawCode, viaConvite){
       if(data.whatsapp_group_url!==undefined){ DB.settings=DB.settings||{}; if(data.whatsapp_group_url){ DB.settings.whatsappGroupUrl=data.whatsapp_group_url; DB.settings.whatsappGroupDisabled=false; } }
       if(data.anamnesis) st.anamnesis=data.anamnesis;
       if(data.goal) st.goal=data.goal; if(data.restrictions) st.restrictions=data.restrictions;
+      if(data.cycle_start!==undefined && st.cycleSyncState==="ok") st.cycleStart=data.cycle_start||"";
       enrichPendingCommentNames([st]);
       st.days = (data.days||[]).map(d=>({id:d.id, remoteId:d.id, name:d.name,
         exercises:(d.exercises||[]).map(e=>({id:e.id, remoteId:e.id, name:e.name, group:e.muscle_group,
@@ -1644,6 +1931,7 @@ async function entrarComoAluno(rawCode, viaConvite){
       });
       refreshStudentAssessments(st);
       refreshPhotos(st);
+      refreshCheckinsHabits(st).then(()=>{ if(session && session.role==="student") renderBackground(); });
       return true;
     }catch(e){
       showLoginMsg("Falha de conexão ao abrir seu treino. Confira sua internet e abra o link de novo — se abriu pelo WhatsApp/Instagram, abra no Safari/Chrome.", "err");
@@ -1675,7 +1963,7 @@ function enter(sess){
   currentStudentId = sess.role==="student" ? sess.studentId : (DB.students[0] && DB.students[0].id);
   $("#loginView").classList.add("hidden"); $("#mainView").classList.remove("hidden"); $("#logoutBtn").classList.remove("hidden");
   $("#roleLabel").textContent = sess.role==="trainer" ? "Treinador" : "Aluno";
-  currentTab = sess.role==="trainer" ? "painel" : "treino";
+  currentTab = sess.role==="trainer" ? "alunos" : "treino";
   render();
   startNotifPolling();
   subscribePushIfConfigured();
@@ -2077,13 +2365,14 @@ async function refreshStudentData(){
     if(data.whatsapp_group_url!==undefined){ DB.settings=DB.settings||{}; if(data.whatsapp_group_url){ DB.settings.whatsappGroupUrl=data.whatsapp_group_url; DB.settings.whatsappGroupDisabled=false; } }
     if(data.anamnesis) st.anamnesis=data.anamnesis;
     if(data.goal) st.goal=data.goal; if(data.restrictions) st.restrictions=data.restrictions;
+    if(data.cycle_start!==undefined && st.cycleSyncState==="ok") st.cycleStart=data.cycle_start||"";
     enrichPendingCommentNames([st]);
     st.days=(data.days||[]).map(d=>({id:d.id,remoteId:d.id,name:d.name,
       exercises:(d.exercises||[]).map(e=>({id:e.id,remoteId:e.id,name:e.name,group:e.muscle_group,
         sets:e.sets,reps:e.rep_range,rest:e.rest_seconds,method:e.method,video:e.video_url||"",notes:e.notes||""}))}));
     st.week=Array.isArray(data.week_schedule)?data.week_schedule:[null,null,null,null,null,null,null];
     save();
-    await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st)]);
+    await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st),refreshCheckinsHabits(st)]);
     return true;
   }catch(e){ console.warn("refreshStudentData",e); return false; }
 }
@@ -2252,27 +2541,40 @@ function bindPhotos(st){
 }
 
 /* ---------- Render ---------- */
-const TABS_TRAINER=[["painel","Início"],["alunos","Alunos"],["treino","Treino"],["avaliacao","Avaliação"],["chat","Chat"],["progresso","Evolução"],["acompanhamento","Check-in"],["divisoes","Divisões"],["biblioteca","📚 Vídeos"]];
-const TABS_STUDENT=[["treino","Hoje"],["avaliacao","Avaliação"],["progresso","Evolução"],["chat","Chat"],["acompanhamento","Check-in"]];
+/* Barra enxuta (limpeza aprovada): treinador sem Início duplicado —
+   Alunos já traz lista/busca/atenção; Divisões e Vídeos moram no Mais.
+   Aluno com 4 abas: a Avaliação dele fica dentro da Evolução. */
+const TABS_TRAINER=[["alunos","Alunos"],["treino","Treino"],["avaliacao","Avaliação"],["chat","Chat"],["progresso","Evolução"],["acompanhamento","Check-in"],["mais","Mais"]];
+const TABS_STUDENT=[["treino","Hoje"],["progresso","Evolução"],["chat","Chat"],["acompanhamento","Check-in"]];
+function normalizeTab(){
+  if(isTrainer()){
+    if(currentTab==="painel") currentTab="alunos";
+  }else if(session){
+    if(currentTab==="avaliacao") currentTab="progresso";
+    else if(["painel","alunos","divisoes","biblioteca","mais"].includes(currentTab)) currentTab="treino";
+  }
+}
 function unreadChatCount(){
   if(!session) return 0;
   return (DB.messages||[]).filter(m=>!m.readAt && (isTrainer() ? m.sender==="student" : (m.sender==="trainer" && m.studentId===currentStudentId))).length;
 }
 function render(){
   formDirty=false; backgroundRenderPending=false;
+  normalizeTab();
   const tabs = isTrainer()?TABS_TRAINER:TABS_STUDENT;
   const unread=unreadChatCount();
-  $("#tabs").innerHTML = tabs.map(([id,label])=>`<button class="btn ${currentTab===id?"active":""}" data-tab="${id}">${label}${id==="chat"&&unread?` <span class="chat-badge">${unread}</span>`:""}</button>`).join("");
+  const tabAtiva=id=>currentTab===id || (id==="mais" && ["divisoes","biblioteca"].includes(currentTab));
+  $("#tabs").innerHTML = tabs.map(([id,label])=>`<button class="btn ${tabAtiva(id)?"active":""}" data-tab="${id}" aria-current="${tabAtiva(id)}">${label}${id==="chat"&&unread?` <span class="chat-badge">${unread}</span>`:""}</button>`).join("");
   document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{currentTab=b.dataset.tab;render();});
   renderDue(); renderNotifBadge();
   const el=$("#tabContent");
-  if(currentTab==="painel") el.innerHTML=viewPainel(), bindPainel();
-  else if(currentTab==="alunos") el.innerHTML=viewAlunos(), bindAlunos();
+  if(currentTab==="alunos") el.innerHTML=viewAlunos(), bindAlunos();
+  else if(currentTab==="mais") el.innerHTML=viewMais(), bindMais();
   else if(currentTab==="divisoes") el.innerHTML=viewDivisoes(), bindDivisoes();
   else if(currentTab==="biblioteca") el.innerHTML=viewBiblioteca(), bindBiblioteca();
   else if(currentTab==="treino") el.innerHTML=viewTreino(), bindTreino();
   else if(currentTab==="chat") el.innerHTML=viewChat(), bindChat();
-  else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); drawCharts(); const pst=student(); if(pst) bindPhotos(pst); }
+  else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); drawCharts(); const pst=student(); if(pst){ bindPhotos(pst); if(!isTrainer()) bindAvaliacao({skipRefresh:true}); } }
   else if(currentTab==="avaliacao") el.innerHTML=viewAvaliacao(), bindAvaliacao();
   else if(currentTab==="acompanhamento") el.innerHTML=viewAcomp(), bindAcomp();
 }
@@ -2307,7 +2609,7 @@ function studentShortcuts(s){
 function profileShortcuts(st, active){
   const item=(tab,icon,label)=>`<button class="btn shortcut ${active===tab?"active":""}" data-goto="${tab}" data-student="${st.id}" aria-label="${label} de ${esc(st.name)}" aria-current="${active===tab}"><span aria-hidden="true">${icon}</span>${label}</button>`;
   return `<div class="student-shortcuts profile-shortcuts" role="navigation" aria-label="Perfil de ${esc(st.name)}">
-    ${item("treino","🏋️","Treino")}${item("avaliacao","📋","Avaliação")}${item("progresso","📈","Evolução")}${isTrainer()?saveDbButton(st):""}
+    ${item("treino","🏋️","Treino")}${isTrainer()?item("avaliacao","📋","Avaliação"):""}${item("progresso","📈","Evolução")}${isTrainer()?saveDbButton(st):""}
   </div>`;
 }
 function bindShortcuts(){
@@ -2315,41 +2617,42 @@ function bindShortcuts(){
   document.querySelectorAll("[data-goto]").forEach(b=>b.onclick=()=>{
     if(b.dataset.student) currentStudentId=b.dataset.student;
     selectedDayIdx=null; evalDraft=null; planViewMode="dia";
-    currentTab=b.dataset.goto; render(); window.scrollTo(0,0);
+    const irAvaliacaoAluno=!isTrainer() && b.dataset.goto==="avaliacao";
+    currentTab=irAvaliacaoAluno?"progresso":b.dataset.goto; render();
+    const alvo=irAvaliacaoAluno?document.querySelector("#avaliacaoAluno"):null;
+    if(alvo) alvo.scrollIntoView({behavior:"smooth",block:"start"}); else window.scrollTo(0,0);
   });
 }
 
-/* Painel */
-function viewPainel(){
+/* Alunos (Início + Alunos numa aba só): resumo, quem precisa de atenção,
+   busca, lista com atalhos/convite/💾 Salvar e novo aluno. */
+function alunosAtencaoHtml(){
   const today=todayISO();
-  const trainedToday=new Set(DB.sessions.filter(s=>s.date===today).map(s=>s.studentId));
-  const lastDate=id=>DB.sessions.filter(s=>s.studentId===id).map(s=>s.date).sort().pop();
-  const inactive=DB.students.filter(s=>{const d=lastDate(s.id); return !d || (Date.now()-new Date(d))/86400000>=4;});
-  const dueSoon=DB.students.filter(s=>{const d=dueDays(s); return d!==null&&d<=7;});
-  const attention=[...inactive.map(s=>({s,label:"inativo há 4+ dias"})),
-    ...dueSoon.map(s=>({s,label:"💳 "+billingStatus(s).label+(isBlocked(s)?" · bloqueado":"")}))];
-  return `<div class="card">
-    <h2>Alunos</h2>
-    <p class="muted summary-line">${DB.students.length} aluno(s) · ${trainedToday.size} treinaram hoje${dueSoon.length?` · ${dueSoon.length} vencem em até 7 dias`:""}</p>
-    ${DB.students.map(s=>`<div class="student-card"><button class="btn student-open" data-open="${s.id}"><span><strong>${esc(s.name)}</strong><br><small>${esc(s.divisionName||"Sem divisão")}${planStartOf(s)?" · começo "+esc(dataBR2(planStartOf(s))):""}${s.dueDate?" · vence "+esc(dataBR2(s.dueDate)):""}</small></span><span aria-hidden="true">›</span></button>${studentShortcuts(s)}</div>`).join("")||'<p class="muted">Nenhum aluno ainda. Adicione na aba Alunos.</p>'}
-  </div>
-  ${whatsappSettingsHtml()}
-  ${attention.length?`<div class="card"><h2>Precisam de atenção</h2>
-    ${attention.map(({s,label})=>`<div class="list-item"><span>${esc(s.name)} <small class="muted">${esc(label)}</small></span><button class="btn small" data-open="${s.id}">Abrir</button></div>`).join("")}
-  </div>`:""}`;
+  const lastDate=id=>DB.sessions.filter(x=>x.studentId===id).map(x=>x.date).sort().pop();
+  const inactive=DB.students.filter(x=>{const d=lastDate(x.id); return !d || (Date.now()-new Date(d))/86400000>=4;});
+  const dueSoon=DB.students.filter(x=>{const d=dueDays(x); return d!==null&&d<=7;});
+  const attention=[...inactive.map(x=>({s:x,label:"inativo há 4+ dias"})),
+    ...dueSoon.map(x=>({s:x,label:"💳 "+billingStatus(x).label+(isBlocked(x)?" · bloqueado":"")}))];
+  if(!attention.length) return "";
+  return `<div class="card"><h2>Precisam de atenção</h2>
+    ${attention.map(({s:x,label})=>`<div class="list-item"><span>${esc(x.name)} <small class="muted">${esc(label)}</small></span><button class="btn small" data-open="${x.id}">Abrir</button></div>`).join("")}
+  </div>`;
 }
-function bindPainel(){ bindShortcuts(); bindWhatsappSettings(); document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{currentStudentId=b.dataset.open;selectedDayIdx=null;planViewMode="dia";currentTab="treino";render();window.scrollTo(0,0);}); }
-
-/* Alunos */
 function viewAlunos(){
+  const today=todayISO();
+  const trainedToday=new Set(DB.sessions.filter(x=>x.date===today).map(x=>x.studentId));
+  const dueSoon=DB.students.filter(x=>{const d=dueDays(x); return d!==null&&d<=7;});
   return `<div class="card"><h2>Alunos</h2>
-  <input id="searchStudent" placeholder="Buscar aluno pelo nome">
-  <div id="studentList">${DB.students.map(s=>studentRow(s)).join("")}</div></div>
+  <p class="muted summary-line">${DB.students.length} aluno(s) · ${trainedToday.size} treinaram hoje${dueSoon.length?` · ${dueSoon.length} vencem em até 7 dias`:""}</p>
+  <input id="searchStudent" placeholder="Buscar aluno pelo nome" aria-label="Buscar aluno pelo nome">
+  <div id="studentList">${DB.students.map(x=>studentRow(x)).join("")||'<p class="muted">Nenhum aluno ainda. Adicione em “＋ Novo aluno” abaixo.</p>'}</div></div>
+  ${alunosAtencaoHtml()}
   <details class="card section"><summary>＋ Novo aluno</summary>
     <label>Nome <input id="newName" placeholder="Nome do aluno"></label>
     <label>Divisão inicial <select id="newDivision">${DB.divisions.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join("")}<option value="">Começar do zero (sem treino)</option></select></label>
-    <div class="row"><button id="addStudent" class="btn primary">Adicionar</button>
-    <button id="copyStudent" class="btn">Copiar treino do selecionado</button></div>
+    <div class="row"><button id="addStudent" class="btn primary">Adicionar</button></div>
+    ${DB.students.length?`<label>Copiar treino de<select id="copySource">${DB.students.map(x=>`<option value="${x.id}" ${x.id===currentStudentId?"selected":""}>${esc(x.name)}</option>`).join("")}</select></label>
+    <div class="row"><button id="copyStudent" class="btn">Copiar treino para o novo aluno</button></div>`:""}
   </details>`;
 }
 function studentRow(s){
@@ -2364,15 +2667,18 @@ function studentRow(s){
   ${studentShortcuts(s)}</div>`;
 }
 function bindAlunos(){
-  bindPainel();
+  bindShortcuts();
+  document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{currentStudentId=b.dataset.open;selectedDayIdx=null;planViewMode="dia";currentTab="treino";render();window.scrollTo(0,0);});
   $("#searchStudent").oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll("#studentList .list-item").forEach(i=>i.style.display=i.dataset.name.includes(q)?"":"none");};
   $("#addStudent").onclick=()=>{
     const name=$("#newName").value.trim(); if(!name) return toast("Digite o nome do aluno");
     const div=DB.divisions.find(d=>d.id===$("#newDivision").value);
     const st=ensurePlanDates(makeStudent(name, div||null)); applyLibraryVideos(st.days); DB.students.push(st); currentStudentId=st.id; selectedDayIdx=null; currentTab="treino"; save(); render(); syncStudent(st);
   };
-  $("#copyStudent").onclick=()=>{
-    const src=student(); if(!src) return;
+  const copyBtn=$("#copyStudent");
+  if(copyBtn) copyBtn.onclick=()=>{
+    const srcSel=$("#copySource");
+    const src=(srcSel&&DB.students.find(x=>x.id===srcSel.value))||student(); if(!src) return;
     const name=$("#newName").value.trim()||("Cópia de "+src.name);
     const st=JSON.parse(JSON.stringify(src)); st.id=uid(); st.name=name; st.code=code6(); st.dueDate="";
     st.billing=Object.assign({},st.billing||{},{startDate:"",lastPaidAt:"",history:[]}); ensurePlanDates(st);
@@ -2389,16 +2695,38 @@ function bindAlunos(){
   });
 }
 
+/* Mais (treinador): o que é de montagem/configuração, fora da barra do dia a dia */
+function viewMais(){
+  const st=student();
+  return `<div class="card"><h2>Mais</h2>
+  <p class="muted">Montagem e configurações — o dia a dia fica nas abas de cima.</p>
+  <div class="mais-menu">
+    <button class="btn mais-item" data-mais-goto="divisoes"><span aria-hidden="true">📋</span><span><strong>Modelos de divisão</strong><small>${st?`Aplicar ou trocar a divisão de ${esc(st.name)}`:"Escolher a divisão pronta do aluno"}</small></span><span aria-hidden="true">›</span></button>
+    <button class="btn mais-item" data-mais-goto="biblioteca"><span aria-hidden="true">📚</span><span><strong>Biblioteca de vídeos</strong><small>Vídeos de execução e upload da galeria</small></span><span aria-hidden="true">›</span></button>
+  </div></div>
+  ${whatsappSettingsHtml()}`;
+}
+function bindMais(){
+  bindWhatsappSettings();
+  document.querySelectorAll("[data-mais-goto]").forEach(b=>b.onclick=()=>{currentTab=b.dataset.maisGoto;render();window.scrollTo(0,0);});
+}
+function maisBackHtml(){
+  return `<div class="row mais-back"><button class="btn small" data-back-mais>← Mais</button></div>`;
+}
+function bindMaisBack(){
+  document.querySelectorAll("[data-back-mais]").forEach(b=>b.onclick=()=>{currentTab="mais";render();window.scrollTo(0,0);});
+}
+
 /* Divisões */
 function viewDivisoes(){
-  return studentPicker()+`<div class="card"><h2>Modelos de divisão</h2><p class="muted">Escolha o modelo e toque em Aplicar — os treinos do aluno ficam divididos pelos dias desse modelo.</p>
+  return maisBackHtml()+studentPicker()+`<div class="card"><h2>Modelos de divisão</h2><p class="muted">Escolha o modelo e toque em Aplicar — os treinos do aluno ficam divididos pelos dias desse modelo.</p>
   ${DB.divisions.map(d=>`<div class="list-item"><span><strong>${esc(d.name)}</strong><br><small class="muted">${d.days.length} treinos: ${d.days.map(x=>esc(x.name)).join(" · ")}</small></span>
     <span class="row" style="flex:0 0 auto"><button class="btn small" data-rename-div="${d.id}">Renomear</button>
     <button class="btn small primary" data-apply-div="${d.id}">Aplicar</button></span></div>`).join("")}
   </div>`;
 }
 function bindDivisoes(){
-  bindStudentPicker();
+  bindMaisBack(); bindStudentPicker();
   document.querySelectorAll("[data-rename-div]").forEach(b=>b.onclick=()=>{
     const d=DB.divisions.find(x=>x.id===b.dataset.renameDiv);
     const n=prompt("Novo nome da divisão:", d.name); if(n){d.name=n;save();render();}
@@ -2444,7 +2772,7 @@ function bibliotecaListaHtml(){
 }
 function viewBiblioteca(){
   const editando=bibliotecaEditId?videoLibrary().find(x=>x.id===bibliotecaEditId):null;
-  return `<div class="card"><h2>📚 Biblioteca de vídeos</h2>
+  return maisBackHtml()+`<div class="card"><h2>📚 Biblioteca de vídeos</h2>
   <p class="muted">Cadastre exercício + vídeo uma vez. Ao montar ou substituir em qualquer aluno, o vídeo entra sozinho. Links já usados nos alunos entram aqui automaticamente.</p>
   ${videoLibrarySyncError?`<p class="msg err">${esc(videoLibrarySyncError)}</p>`:""}
   <div class="lib-form">
@@ -2476,6 +2804,7 @@ function viewBiblioteca(){
   </div>`;
 }
 function bindBiblioteca(){
+  bindMaisBack();
   const refreshList=()=>{ const el=$("#libList"); if(el){ el.innerHTML=bibliotecaListaHtml(); bindLibItems(); } };
   const bindLibItems=()=>{
     document.querySelectorAll("[data-lib-edit]").forEach(b=>b.onclick=()=>{
@@ -2983,6 +3312,9 @@ function exerciseQuickTools(e,i,total,st,day){
         </div>
       </div>
     </div>
+    <div class="ex-opt-section">
+      <button class="btn small danger" data-remove-ex>🗑️ Retirar exercício</button>
+    </div>
     ${st&&day?`<div class="ex-opt-section">
       <span class="ex-opt-title">📋 Copiar treino</span>
       <div class="copy-actions">
@@ -3146,9 +3478,7 @@ function viewTreino(){
       <div class="row plan-actions">
         <button class="btn big-action" id="editDivision">✏️ Editar / trocar divisão</button>
         <button class="btn big-action" id="editExercisesTop">✏️ Editar exercícios</button>
-        <button class="btn big-action" id="addDayTop">➕ Novo dia de treino</button>
-        ${day?`<button class="btn big-action" id="renameDay">✏️ Renomear este treino</button><button class="btn big-action" id="addDay">+ Novo treino separado</button>`:""}
-        <button class="btn big-action" data-print-pdf>🖨️ PDF do planejamento</button>
+        ${st.days.length?`<button class="btn big-action" id="addDayTop">➕ Novo dia de treino</button>`:""}
         <a class="btn big-action" style="text-decoration:none;text-align:center" href="${CFG.paymentUrl}" target="_blank" rel="noopener">Planos e pagamentos</a>
       </div>
     </details>`:""}
@@ -3157,13 +3487,13 @@ function viewTreino(){
     :st.days.length?"":`<div class="empty-plan"><h3>Sem planejamento ainda</h3>
       ${isTrainer()?`<button class="btn primary big-action" id="emptyDivision">📋 Escolher divisão pronta</button>
       <button class="btn big-action" id="emptyAddDay">➕ Criar primeiro dia</button>`:""}</div>`}
-    <details class="more" open><summary>Programação da semana</summary>
+    <details class="more"${isTrainer()?" open":""}><summary>Programação da semana</summary>
     ${viewWeekRoutine(st,dow)}
+    </details>
     ${!isTrainer()?`<div class="row" style="margin-top:10px">
       <button class="btn" data-print-pdf>🖨️ PDF do planejamento</button>
       <a class="btn" style="text-decoration:none;text-align:center" href="${CFG.paymentUrl}" target="_blank" rel="noopener">Planos e pagamentos</a>
     </div>`:""}
-    </details>
   </div>
   ${isTrainer()&&planViewMode==="completo"&&st.days.length?viewPlanejamentoCompleto(st)
   :day?`<div class="card day-panel" id="dayCard">${divisionBadge(st)}${isTrainer()?`<div class="row day-panel-head"><input class="day-name-input" data-plan-day-name="${selectedDayIdx}" value="${esc(day.name)}" aria-label="Nome do treino (editável)" title="Nome do treino — toque para editar">${dayMenuButton(day,selectedDayIdx)}</div>`:`<h2>${esc(day.name)}</h2>`}
@@ -3191,14 +3521,11 @@ function videoLinkRow(e){
 function planExerciseRow(st,day,e,i){
   return `<div class="ex plan-ex" data-ex="${e.id}" data-day-id="${day.id}">
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
-    ${methodBadge(e)}<button class="btn small evo-open-btn" data-evo-ex="${esc(e.name)}" aria-label="Evolução de ${esc(e.name)}" title="Ver gráficos de evolução deste exercício">📈</button><button class="btn small exec-open-btn" data-exec-ex="${i}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
+    ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${day.id}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${esc(e.group)} · ${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s</p>
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
     ${videoLinkRow(e)}
-    <details class="more"><summary>Mais opções</summary><div class="row">
-      <button class="btn small danger" data-remove-ex>Retirar</button>
-    </div></details>
   </div>`;
 }
 function viewPlanejamentoCompleto(st){
@@ -3229,7 +3556,6 @@ function viewPlanejamentoCompleto(st){
       </div>
       ${collapsed?"":`<div class="plan-day-body">${d.exercises.map((e,i)=>planExerciseRow(st,d,e,i)).join("")||'<p class="muted">Sem exercícios neste dia.</p>'}</div>`}
     </section>`;}).join("")}
-    <button class="btn primary big-action" id="addDayFull">➕ Novo dia de treino</button>
   </div>`;
 }
 function lastLog(studentId, exerciseName){
@@ -3250,7 +3576,7 @@ function exerciseCard(st,day,e,i){
   const comments=commentsForExercise(st,e).slice(-3);
   return `<div class="ex" data-ex="${e.id}" data-day-id="${day.id}">
     <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
-    ${methodBadge(e)}<button class="btn small evo-open-btn" data-evo-ex="${esc(e.name)}" aria-label="Evolução de ${esc(e.name)}" title="Ver gráficos de evolução deste exercício">📈</button>${exerciseOptionsButton(e)}</div>
+    ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${day.id}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${e.sets} séries · ${esc(e.reps)} reps · descanso ${e.rest}s${last?` · última: ${last.load} kg × ${last.reps}`:""}${vl?` · volume load hoje: <strong>${vl} kg</strong>`:""}</p>
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
@@ -3264,13 +3590,12 @@ function exerciseCard(st,day,e,i){
         <label>Reps<input type="number" min="0" data-f="reps" data-si="${si}" value="${log.reps??""}"></label>
         <button class="btn small primary set-check ${done?"done":""}" data-save-set="${si}" aria-pressed="${done}" aria-label="${done?"Série "+(si+1)+" registrada — tocar para desfazer":"Registrar série "+(si+1)}" title="${done?"Série registrada ✓ — toque para desfazer":"Salvar série e iniciar descanso"}">✓</button></div>`;
     }).join("")}
-    <details class="more" data-comment-details><summary>💬 Comentar${comments.length?" ("+comments.length+")":""}${isTrainer()?" · mais opções":""}</summary>
+    <details class="more" data-comment-details><summary>💬 Comentar${comments.length?" ("+comments.length+")":""}</summary>
       <div class="row">
         <input placeholder="Escreva um comentário" data-comment maxlength="2000">
         <button class="btn small" data-send-comment>Enviar</button>
       </div>
       ${comments.map(c=>`<p class="muted">💬 ${esc(c.author)}: ${esc(c.text)}${commentStatusHtml(c)}</p>`).join("")}
-      ${isTrainer()?`<div class="row" style="margin-top:8px"><button class="btn small danger" data-remove-ex>Retirar</button></div>`:""}
     </details>
   </div>`;
 }
@@ -3521,6 +3846,13 @@ function bindExecucao(st,day){
     };
     const openDayMenuBtn=optsPanel.querySelector("[data-open-day-menu]");
     if(openDayMenuBtn) openDayMenuBtn.onclick=()=>openDayMenu(st,day);
+    const removeBtn=optsPanel.querySelector("[data-remove-ex]");
+    if(removeBtn) removeBtn.onclick=()=>{
+      if(!confirm("Retirar "+e.name+"?")) return;
+      day.exercises=day.exercises.filter(x=>x.id!==e.id);
+      execState=day.exercises.length?{dayId:day.id,idx:Math.min(idx,day.exercises.length-1),tab:"series"}:null;
+      save(); render(); syncStudent(st);
+    };
   }
   if((execState.tab||"series")==="comentarios") markExerciseCommentsRead(st,e);
   const send=document.querySelector("[data-exec-send-comment]");
@@ -3553,9 +3885,7 @@ function bindTreino(){
   const daySel=$("#daySel"); if(daySel) daySel.onchange=()=>{selectedDayIdx=+daySel.value;render();};
   document.querySelectorAll("[data-print-pdf]").forEach(b=>b.onclick=()=>abrirPlanejamentoPdf(st));
   document.querySelectorAll("[data-rename-student-division]").forEach(b=>b.onclick=()=>{const n=prompt("Nome da divisão (mantém a estrutura):",st.divisionName||"");if(n&&n.trim()){st.divisionName=n.trim();save();render();syncStudent(st);toast("Divisão renomeada ✓");}});
-  const rename=$("#renameDay"); if(rename) rename.onclick=()=>{const d=st.days[selectedDayIdx];if(!d) return;const n=prompt("Nome do treino:",d.name);if(n){d.name=n;save();render();syncStudent(st);}};
   const criarDia=()=>{const n=prompt("Nome do novo dia de treino:","Novo treino");if(n){st.days.push({id:uid(),name:n,exercises:[]});selectedDayIdx=st.days.length-1;save();render();syncStudent(st);}};
-  const addDay=$("#addDay"); if(addDay) addDay.onclick=criarDia;
   const addDayTop=$("#addDayTop"); if(addDayTop) addDayTop.onclick=criarDia;
   const emptyAddDay=$("#emptyAddDay"); if(emptyAddDay) emptyAddDay.onclick=criarDia;
   const irDivisoes=()=>{currentTab="divisoes";render();window.scrollTo(0,0);};
@@ -3612,12 +3942,15 @@ function bindTreino(){
   document.querySelectorAll("[data-add-ex-plan]").forEach(b=>b.onclick=()=>{
     const d=st.days[+b.dataset.addExPlan]; if(d) acrescentarExercicioEm(d);
   });
-  const addDayFull=$("#addDayFull"); if(addDayFull) addDayFull.onclick=criarDia;
   const day=st.days[selectedDayIdx];
   if(execState && day && execState.dayId===day.id){ bindExecucao(st,day); return; }
   const startExec=$("#startExec");
   if(startExec && day) startExec.onclick=()=>{execState={dayId:day.id,idx:0,tab:"series"};render();window.scrollTo(0,0);};
-  document.querySelectorAll("[data-exec-ex]").forEach(b=>b.onclick=()=>{if(day){execState={dayId:day.id,idx:+b.dataset.execEx,tab:"series"};render();window.scrollTo(0,0);}});
+  document.querySelectorAll("[data-exec-ex]").forEach(b=>b.onclick=()=>{
+    const alvo=st.days.find(d=>d.id===b.dataset.execDayId)||day; if(!alvo) return;
+    selectedDayIdx=st.days.findIndex(d=>d.id===alvo.id);
+    execState={dayId:alvo.id,idx:+b.dataset.execEx,tab:"series"}; render(); window.scrollTo(0,0);
+  });
   const acrescentarExercicio=()=>{ if(day) acrescentarExercicioEm(day); };
   const acrescentarExercicioOld=()=>{
     const name=prompt("Nome do exercício:"); if(!name) return;
@@ -3985,9 +4318,7 @@ function bodySeries(st){
 function evolutionSummaryHtml(st){
   const list=assessmentsOf(st);
   const last=list[list.length-1];
-  if(!last) return isTrainer()?"":`<div class="eval-summary"><p class="muted">Sua avaliação aparecerá aqui automaticamente após o Ruan registrar.</p>
-    <div class="student-shortcuts"><button class="btn shortcut" data-goto="avaliacao" data-student="${st.id}"><span aria-hidden="true">📋</span>Avaliação</button>
-    <button class="btn shortcut" data-goto="progresso" data-student="${st.id}"><span aria-hidden="true">📈</span>Evolução</button></div></div>`;
+  if(!last) return isTrainer()?"":`<div class="eval-summary"><p class="muted">Sua avaliação aparecerá aqui automaticamente após o Ruan registrar — e fica logo abaixo, em “Minha avaliação”.</p></div>`;
   const prev=list[list.length-2];
   const dFat=prev&&last.bodyFat!=null&&prev.bodyFat!=null?last.bodyFat-prev.bodyFat:null;
   return `<div class="eval-summary">
@@ -3996,10 +4327,9 @@ function evolutionSummaryHtml(st){
       <div class="kpi"><b>${last.leanMass!=null?fmt1(last.leanMass)+" kg":"-"}</b>massa magra</div>
       <div class="kpi"><b>${last.weight?fmt1(last.weight)+" kg":"-"}</b>peso · ${dataBR(last.date)}</div>
     </div>
-    <div class="student-shortcuts">
+    ${isTrainer()?`<div class="student-shortcuts">
       <button class="btn shortcut" data-goto="avaliacao" data-student="${st.id}"><span aria-hidden="true">📋</span>Avaliação</button>
-      <button class="btn shortcut" data-goto="progresso" data-student="${st.id}"><span aria-hidden="true">📈</span>Gráficos de evolução</button>
-    </div></div>`;
+    </div>`:""}</div>`;
 }
 function bodyChartsHtml(st){
   const pts=bodySeries(st);
@@ -4132,7 +4462,8 @@ function viewProgresso(){
   <div class="card"><h2>Volume load por semana</h2><canvas class="chart" id="chartWeek"></canvas></div>
   <details class="card section"><summary>Por grupamento</summary><canvas class="chart" id="chartGroup"></canvas>
   <table>${Object.entries(byGroup).sort((a,b)=>b[1]-a[1]).map(([g,v])=>`<tr><td>${esc(g)}</td><td><strong>${v.toLocaleString("pt-BR")} kg</strong></td></tr>`).join("")||'<tr><td class="muted">Registre séries para ver os gráficos.</td></tr>'}</table></details>
-  <details class="card section"><summary>Histórico</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${s.date.split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado ainda.</p>'}</details>`;
+  <details class="card section"><summary>Histórico</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${s.date.split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(s.comment||"")}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado ainda.</p>'}</details>`
+  +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2><p class="muted">Anamnese e avaliações registradas pelo Ruan — tudo aqui na Evolução.</p></div>${viewAvaliacao({embedded:true})}</div>`:"");
 }
 function barChart(canvas, labels, values){
   if(!canvas) return;
@@ -4303,7 +4634,8 @@ function evalResult(d){
     fatMass:w>0?w*calc.bodyFat/100:null,
     leanMass:w>0?w*(1-calc.bodyFat/100):null};
 }
-function viewAvaliacao(){
+function viewAvaliacao(opts){
+  opts=opts||{};
   const st=student(); if(!st) return `<div class="card">Nenhum aluno.</div>`;
   const an=anamnesisOf(st);
   const trainer=isTrainer();
@@ -4383,7 +4715,7 @@ function viewAvaliacao(){
       </details>`;
     }).join("")}
   </div>`;
-  return studentPicker()+profileShortcuts(st,"avaliacao")+anamHtml+novaHtml+histHtml;
+  return (opts.embedded?"":studentPicker()+profileShortcuts(st,"avaliacao"))+anamHtml+novaHtml+histHtml;
 }
 function evalPreviewHtml(res){
   return `<div class="grid">
@@ -4442,10 +4774,11 @@ async function syncAssessment(st, x, opts){
     return false;
   }
 }
-function bindAvaliacao(){
+function bindAvaliacao(opts){
+  opts=opts||{};
   bindStudentPicker(); bindShortcuts();
   const st=student(); if(!st) return;
-  if(!isTrainer()) refreshStudentAssessments(st);
+  if(!isTrainer() && !opts.skipRefresh) refreshStudentAssessments(st);
   const fatList=assessmentsOf(st).filter(x=>x.bodyFat!=null);
   if(fatList.length>1) barChart($("#chartFat"),
     fatList.map(x=>dataBR(x.date).slice(0,5)), fatList.map(x=>Math.round(x.bodyFat*10)/10));
@@ -4539,31 +4872,36 @@ function cyclePhase(st){
 }
 function viewAcomp(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno.</div>`;
+  const ckHoje=(DB.checkins||[]).find(c=>c.studentId===st.id && c.date===todayISO())||{};
+  const habHoje=(DB.habits||[]).find(h=>h.studentId===st.id && h.date===todayISO())||{};
+  const val=v=>(v===null||v===undefined)?"":esc(v);
   return studentPicker()+billingCardHtml(st)+`
   <details class="card section" open><summary>Check-in</summary>
     <div class="grid">
-      <label>Peso kg<input id="ckWeight" type="number" step="0.1"></label>
-      <label>Dor muscular 1-5<input id="ckPain" type="number" min="1" max="5"></label>
-      <label>Dor articular 1-5<input id="ckJoint" type="number" min="1" max="5"></label>
-      <label>Sono 1-5<input id="ckSleep" type="number" min="1" max="5"></label>
-      <label>Coxa cm<input id="ckThigh" type="number" step="0.1"></label>
-      <label>Quadril cm<input id="ckHip" type="number" step="0.1"></label>
-      <label>Cintura cm<input id="ckWaist" type="number" step="0.1"></label>
-      <label>% gordura (opcional)<input id="ckFat" type="number" step="0.1"></label>
+      <label>Peso kg<input id="ckWeight" type="number" step="0.1" value="${val(ckHoje.weight)}"></label>
+      <label>Dor muscular 1-5<input id="ckPain" type="number" min="1" max="5" value="${val(ckHoje.pain)}"></label>
+      <label>Dor articular 1-5<input id="ckJoint" type="number" min="1" max="5" value="${val(ckHoje.joint)}"></label>
+      <label>Sono 1-5<input id="ckSleep" type="number" min="1" max="5" value="${val(ckHoje.sleep)}"></label>
+      <label>Coxa cm<input id="ckThigh" type="number" step="0.1" value="${val(ckHoje.thigh)}"></label>
+      <label>Quadril cm<input id="ckHip" type="number" step="0.1" value="${val(ckHoje.hip)}"></label>
+      <label>Cintura cm<input id="ckWaist" type="number" step="0.1" value="${val(ckHoje.waist)}"></label>
+      <label>% gordura (opcional)<input id="ckFat" type="number" step="0.1" value="${val(ckHoje.fat)}"></label>
     </div>
     <button class="btn primary" id="saveCheckin">Salvar check-in</button>
-    <table>${DB.checkins.filter(c=>c.studentId===st.id).slice(-6).reverse().map(c=>`<tr><td>${c.date.split("-").reverse().join("/")}</td><td>${c.weight||"-"} kg</td><td>sono ${c.sleep||"-"}/5</td><td>cintura ${c.waist||"-"} cm</td></tr>`).join("")}</table>
+    ${ckHoje.syncState==="erro"?`<p class="sync-warn">⚠️ Check-in de hoje só neste aparelho: ${esc(ckHoje.syncError||"será reenviado ao reabrir o app.")}</p>`:""}
+    <table>${(DB.checkins||[]).filter(c=>c.studentId===st.id).slice(-6).reverse().map(c=>`<tr><td>${c.date.split("-").reverse().join("/")}</td><td>${c.weight||"-"} kg</td><td>sono ${c.sleep||"-"}/5</td><td>cintura ${c.waist||"-"} cm</td><td>${c.syncState==="erro"?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`).join("")}</table>
   </details>
   <details class="card section"><summary>Ciclo, cardio e hábitos</summary>
     <label>Primeiro dia da última menstruação<input id="cycleStart" type="date" value="${esc(st.cycleStart)}"></label>
     <p class="muted">${esc(cyclePhase(st))}</p>
     <div class="grid">
-      <label>Cardio hoje (min)<input id="habCardio" type="number" min="0"></label>
-      <label>Passos<input id="habSteps" type="number" min="0"></label>
-      <label>Água (copos)<input id="habWater" type="number" min="0"></label>
-      <label>Sono (horas)<input id="habSleepH" type="number" step="0.5" min="0"></label>
+      <label>Cardio hoje (min)<input id="habCardio" type="number" min="0" value="${val(habHoje.cardio)}"></label>
+      <label>Passos<input id="habSteps" type="number" min="0" value="${val(habHoje.steps)}"></label>
+      <label>Água (copos)<input id="habWater" type="number" min="0" value="${val(habHoje.water)}"></label>
+      <label>Sono (horas)<input id="habSleepH" type="number" step="0.5" min="0" value="${val(habHoje.sleepH)}"></label>
     </div>
     <button class="btn primary" id="saveHabits">Salvar hoje</button>
+    ${habHoje.syncState==="erro"||st.cycleSyncState==="erro"?`<p class="sync-warn">⚠️ Hábitos/ciclo de hoje só neste aparelho: ${esc(habHoje.syncError||st.cycleSyncError||"será reenviado ao reabrir o app.")}</p>`:""}
   </details>
   <div class="card"><h2>📷 Fotos de evolução</h2>
     <p class="muted">Antes/depois fica na aba Evolução.</p>
@@ -4573,17 +4911,37 @@ function bindAcomp(){
   bindStudentPicker();
   const st=student(); if(!st) return;
   bindBilling(st); bindShortcuts();
-  $("#saveCheckin").onclick=()=>{
+  $("#saveCheckin").onclick=async()=>{
     const v=id=>{const x=$(id).value;return x===""?null:+x;};
-    DB.checkins.push({id:uid(),studentId:st.id,date:todayISO(),weight:v("#ckWeight"),pain:v("#ckPain"),joint:v("#ckJoint"),sleep:v("#ckSleep"),thigh:v("#ckThigh"),hip:v("#ckHip"),waist:v("#ckWaist"),fat:v("#ckFat")});
-    save(); toast("Check-in salvo ✓"); render();
+    DB.checkins=DB.checkins||[];
+    /* Um check-in por dia: salvar de novo atualiza o de hoje (campo
+       vazio mantém o que já estava), sem duplicar na tela nem no banco. */
+    let c=DB.checkins.find(x=>x.studentId===st.id && x.date===todayISO());
+    if(!c){ c={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO()}; DB.checkins.push(c); }
+    const novo={weight:v("#ckWeight"),pain:v("#ckPain"),joint:v("#ckJoint"),sleep:v("#ckSleep"),thigh:v("#ckThigh"),hip:v("#ckHip"),waist:v("#ckWaist"),fat:v("#ckFat")};
+    CHECKIN_FIELDS.forEach(f=>{ if(novo[f]!==null) c[f]=novo[f]; else if(c[f]===undefined) c[f]=null; });
+    c.studentCode=st.code; c.syncState=sb?"pendente":"ok"; c.syncError="";
+    save(); render();
+    const ok=await syncCheckin(st,c);
+    toast(ok ? "Check-in salvo ✓"
+      : "⚠️ Check-in ficou neste aparelho e ainda não chegou: "+(c.syncError||"tente de novo ao reabrir o app."));
+    render();
   };
-  $("#saveHabits").onclick=()=>{
+  $("#saveHabits").onclick=async()=>{
     st.cycleStart=$("#cycleStart").value;
+    st.cycleSyncState=sb?"pendente":"ok"; st.cycleSyncError="";
     const v=id=>{const x=$(id).value;return x===""?null:+x;};
-    DB.habits=DB.habits.filter(h=>!(h.studentId===st.id&&h.date===todayISO()));
-    DB.habits.push({id:uid(),studentId:st.id,date:todayISO(),cardio:v("#habCardio"),steps:v("#habSteps"),water:v("#habWater"),sleepH:v("#habSleepH")});
-    save(); toast("Salvo ✓"); render();
+    DB.habits=DB.habits||[];
+    let h=DB.habits.find(x=>x.studentId===st.id && x.date===todayISO());
+    if(!h){ h={id:uid(),studentId:st.id,studentCode:st.code,date:todayISO()}; DB.habits.push(h); }
+    const novo={cardio:v("#habCardio"),steps:v("#habSteps"),water:v("#habWater"),sleepH:v("#habSleepH")};
+    HABIT_FIELDS.forEach(f=>{ if(novo[f]!==null) h[f]=novo[f]; else if(h[f]===undefined) h[f]=null; });
+    h.studentCode=st.code; h.syncState=sb?"pendente":"ok"; h.syncError="";
+    save(); render();
+    const ok=await syncHabits(st,h);
+    toast(ok ? "Salvo ✓"
+      : "⚠️ Hábitos/ciclo ficaram neste aparelho e ainda não chegaram: "+(h.syncError||"tente de novo ao reabrir o app."));
+    render();
   };
 
 }
