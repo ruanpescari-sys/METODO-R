@@ -763,7 +763,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=22 (varredura total: bugs, leveza e performance)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=23 (resíduo antigo não mantém pendência: ✅ Salvo verde)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -1137,6 +1137,8 @@ function juntarDuplicadasLocais(st, db){
     if(billingVazio&&dup.billing&&(dup.billing.amount||dup.billing.startDate||(dup.billing.history||[]).length)) st.billing=dup.billing;
     st.knownDayIds=[...new Set([...(st.knownDayIds||[]),...(dup.knownDayIds||[])])];
     st.knownExIds=[...new Set([...(st.knownExIds||[]),...(dup.knownExIds||[])])];
+    st.residueDayIds=[...new Set([...(st.residueDayIds||[]),...(dup.residueDayIds||[])])];
+    st.residueExIds=[...new Set([...(st.residueExIds||[]),...(dup.residueExIds||[])])];
     ["logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","deletedLogs"].forEach(k=>{
       (db[k]||[]).forEach(x=>{ if(x.studentId===dup.id){ x.studentId=st.id; if("studentCode" in x) x.studentCode=st.code; } });
     });
@@ -1818,6 +1820,7 @@ async function syncStudent(st, opts){
 function desligarTreinoRemoto(st){
   (st.days||[]).forEach(d=>{ d.remoteId=null; (d.exercises||[]).forEach(e=>{ e.remoteId=null; }); });
   st.knownDayIds=[]; st.knownExIds=[];
+  st.residueDayIds=[]; st.residueExIds=[]; // resíduo era do cadastro antigo
 }
 function normNomeAluno(n){
   return String(n||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," ");
@@ -1984,6 +1987,20 @@ async function syncStudentInner(st, opts){
       if(cand){ d.remoteId=cand.id; diasUsados.add(cand.id); }
     });
     const keepDays = new Set();
+    /* Resíduo: dia/exercício antigo que o banco não deixou apagar (ex.:
+       histórico ligado). Ele fica lembrado neste aparelho para NÃO
+       voltar ao treino no recarregamento, NÃO manter pendência/aviso
+       eternos e ser avisado uma vez só; a cada salvamento o app tenta
+       apagar de novo em silêncio (se o banco liberar, some sozinho). */
+    st.residueDayIds=(st.residueDayIds||[]).filter(isUuid);
+    st.residueExIds=(st.residueExIds||[]).filter(isUuid);
+    const residueJaConhecido=new Set([...st.residueDayIds,...st.residueExIds]);
+    const marcarResiduo=(lista,id,aviso)=>{
+      if(!st[lista].includes(id)) st[lista].push(id);
+      if(!residueJaConhecido.has(id) && !st.syncWarnings.includes(aviso))
+        st.syncWarnings.push(aviso);
+    };
+    const limparResiduo=(lista,id)=>{ st[lista]=st[lista].filter(x=>x!==id); };
     /* Duplicado ao gravar dia/exercício (registro já existia com outro
        nome/posição) nunca trava o salvamento: busca de novo, adota o
        registro existente pelo nome ou pela posição e atualiza — tudo
@@ -2084,14 +2101,18 @@ async function syncStudentInner(st, opts){
         }
         keepEx.add(e.remoteId);
       }
+      keepEx.forEach(id=>limparResiduo("residueExIds",id)); // voltou ao treino: não é resíduo
       for(const re of remoteEx) if(!keepEx.has(re.id) && (st.knownExIds||[]).includes(re.id)){
         const {error:dErr}=await sb.from("exercises").delete().eq("id", re.id);
-        if(dErr){ console.warn("delete exercise antigo",dErr); st.syncWarnings.push("um exercício antigo não saiu do banco"); st._keepExIds=(st._keepExIds||[]).concat(re.id); }
+        if(dErr){ console.warn("delete exercise antigo",dErr); marcarResiduo("residueExIds",re.id,"um exercício antigo não saiu do banco"); }
+        else limparResiduo("residueExIds",re.id);
       }
     }
+    keepDays.forEach(id=>limparResiduo("residueDayIds",id));
     for(const rd of (remoteDays||[])) if(!keepDays.has(rd.id) && (st.knownDayIds||[]).includes(rd.id)){
       const {error:dErr}=await sb.from("workout_days").delete().eq("id", rd.id);
-      if(dErr){ console.warn("delete dia antigo",dErr); st.syncWarnings.push("um dia antigo não saiu do banco"); st._keepDayIds=(st._keepDayIds||[]).concat(rd.id); }
+      if(dErr){ console.warn("delete dia antigo",dErr); marcarResiduo("residueDayIds",rd.id,"um dia antigo não saiu do banco"); }
+      else limparResiduo("residueDayIds",rd.id);
     }
     /* Semana/anamnese/cobrança são colunas do mesmo cadastro: se a
        gravação bater em duplicado ou atualizar 0 linhas, reconcilia a
@@ -2134,13 +2155,16 @@ async function syncStudentInner(st, opts){
         console.warn("billing", bErr);
       }
     }
-    st.knownDayIds=[...new Set([...st.days.map(d=>d.remoteId).filter(isUuid),...(st._keepDayIds||[])])];
-    st.knownExIds=[...new Set([...st.days.flatMap(d=>d.exercises.map(e=>e.remoteId)).filter(isUuid),...(st._keepExIds||[])])];
+    /* Resíduo entra nos conhecidos só para tentar apagar de novo no
+       próximo salvamento — nunca como pendência (studentSaveState não
+       olha resíduo) e nunca de volta ao treino (loadRemote filtra). */
+    st.knownDayIds=[...new Set([...st.days.map(d=>d.remoteId).filter(isUuid),...(st.residueDayIds||[])])];
+    st.knownExIds=[...new Set([...st.days.flatMap(d=>d.exercises.map(e=>e.remoteId)).filter(isUuid),...(st.residueExIds||[])])];
     delete st._keepDayIds; delete st._keepExIds;
     st.syncState=(st.anamnesisSyncError||st.billingSyncError)?"erro":"ok"; st.syncError=st.anamnesisSyncError||st.billingSyncError||""; st.syncedAt=new Date().toISOString(); if(st.syncState==="ok") st.syncedHash=studentFingerprint(st);
     save(); if(opts.render!==false) renderBackground();
     if(st.syncState!=="ok") return false;
-    if(!opts.silent){ if(st.novoCodigoGerado){ toast("✅ "+st.name+" salvo no banco. O código antigo já estava em uso, então gerei um novo ("+st.novoCodigoGerado+") — envie o convite novo para ela."); delete st.novoCodigoGerado; save(); } else toast("✅ "+st.name+" salvo no banco. Já pode enviar o convite."); }
+    if(!opts.silent){ const avisos=(st.syncWarnings&&st.syncWarnings.length)?" ("+[...new Set(st.syncWarnings)].join("; ")+", mas o treino atual salvou.)":""; if(st.novoCodigoGerado){ toast("✅ "+st.name+" salvo no banco. O código antigo já estava em uso, então gerei um novo ("+st.novoCodigoGerado+") — envie o convite novo para ela."+avisos); delete st.novoCodigoGerado; save(); } else toast("✅ "+st.name+" salvo no banco. Já pode enviar o convite."+avisos); }
     return true;
   }catch(err){
     console.warn("syncStudent", err);
@@ -2151,10 +2175,22 @@ async function syncStudentInner(st, opts){
   }
 }
 /* Ícone 💾 Salvar no banco por aluno: estado + sincronização completa na hora */
+/* Ordem das chaves de billing/anamnesis muda conforme o caminho
+   (normalizeDb, billingOf, banco) sem mudar o conteúdo: sem canonizar,
+   isso virava "pendência" eterna com botão amarelo após salvar. */
+function canonFingerprint(v){
+  if(Array.isArray(v)) return v.map(canonFingerprint);
+  if(v && typeof v==="object"){
+    const out={};
+    Object.keys(v).sort().forEach(k=>{ if(v[k]!==undefined) out[k]=canonFingerprint(v[k]); });
+    return out;
+  }
+  return v;
+}
 function studentFingerprint(st){
   return JSON.stringify({name:st.name,code:st.code,divisionName:st.divisionName||"",plan:st.plan||"",
-    dueDate:st.dueDate||"",goal:st.goal||"",restrictions:st.restrictions||"",cycleStart:st.cycleStart||"",billing:st.billing||{},
-    anamnesis:st.anamnesis||{},week:st.week||[],
+    dueDate:st.dueDate||"",goal:st.goal||"",restrictions:st.restrictions||"",cycleStart:st.cycleStart||"",billing:canonFingerprint(st.billing||{}),
+    anamnesis:canonFingerprint(st.anamnesis||{}),week:st.week||[],
     days:(st.days||[]).map(d=>({name:d.name,exercises:(d.exercises||[]).map(e=>({name:e.name,group:e.group||"",
       method:e.method||"",sets:e.sets,reps:String(e.reps||""),rest:e.rest,duration:durationOf(e),video:e.video||"",notes:e.notes||""}))}))});
 }
@@ -2175,7 +2211,10 @@ function pendingPosturalCommentsOf(st){
     && (!isUuid(x.remoteId) || x.syncState==="erro" || x.syncState==="pendente"));
 }
 function pendingDailyOf(st){
-  const pend=x=>x.studentId===st.id && (x.syncState==="erro" || x.syncState==="pendente" || !isUuid(x.remoteId||x.id));
+  /* syncState "ok" já salvou (chave natural aluno+data), mesmo que o
+     registro local antigo não tenha remoteId: contar o id local como
+     pendência mantinha o botão amarelo para sempre após salvar. */
+  const pend=x=>x.studentId===st.id && x.syncState!=="ok";
   return {
     checkins:(DB.checkins||[]).filter(pend),
     habits:(DB.habits||[]).filter(pend),
@@ -2210,8 +2249,14 @@ function studentSaveState(st){
    Filho que falha não aborta os outros: continua, junta os erros reais
    específicos e só então avisa. Duplicado é resolvido na adoção
    (salvarPorClientId/salvarPorChaveNatural), nunca vira loop. */
+const saveStudentInFlight=new Set();
 async function saveStudentToDb(st){
   if(!st) return false;
+  saveStudentInFlight.add(st.id);
+  try{ return await saveStudentToDbInner(st); }
+  finally{ saveStudentInFlight.delete(st.id); }
+}
+async function saveStudentToDbInner(st){
   st.conflict=false; st.conflictWarned=false;
   /* Dois toques seguidos: o segundo espera o primeiro terminar e
      confirma o resultado — nunca entra em loop nem duplica. */
@@ -2223,31 +2268,32 @@ async function saveStudentToDb(st){
   const okStudent=await syncStudent(st,{silent:true});
   if(!okStudent){ render(); toast("⚠️ "+st.name+" NÃO salvou no banco: "+(st.syncError||"Confira a internet e toque em 💾 Salvar de novo.")); return false; }
   const falhas=[];
-  const registrar=(label,ok,erro)=>{ if(!ok) falhas.push({label,erro:erro||""}); };
+  const sucessos=[];
+  const registrar=(label,ok,erro,rec)=>{ if(ok){ if(rec) sucessos.push(rec); } else falhas.push({label,erro:erro||""}); };
   if(st.anamnesisSyncError) falhas.push({label:"anamnese",erro:st.anamnesisSyncError});
   if(st.billingSyncError) falhas.push({label:"cobrança",erro:st.billingSyncError});
   for(const x of pendingAssessmentsOf(st))
-    registrar("avaliação",await syncAssessment(st,x,{silent:true}),x.syncError);
+    registrar("avaliação",await syncAssessment(st,x,{silent:true}),x.syncError,x);
   for(const x of pendingPhotosOf(st))
-    registrar("foto de evolução",await syncPhoto(st,x,{silent:true}),x.syncError);
+    registrar("foto de evolução",await syncPhoto(st,x,{silent:true}),x.syncError,x);
   for(const x of pendingPosturalOf(st))
-    registrar("foto postural",await syncPosturalPhoto(st,x,{silent:true}),x.syncError);
+    registrar("foto postural",await syncPosturalPhoto(st,x,{silent:true}),x.syncError,x);
   for(const x of pendingPosturalCommentsOf(st))
-    registrar("laudo postural",await syncPosturalComment(st,x,{silent:true}),x.syncError);
+    registrar("laudo postural",await syncPosturalComment(st,x,{silent:true}),x.syncError,x);
   enrichPendingCommentNames([st]);
   for(const c of pendingCommentsOf(st)){
     const e=findExerciseForComment(st,c);
-    registrar("comentário do exercício",await syncExerciseComment(st,e,c),c.syncError);
+    registrar("comentário do exercício",await syncExerciseComment(st,e,c),c.syncError,c);
   }
   const daily=pendingDailyOf(st);
   for(const c of daily.checkins)
-    registrar("check-in",await syncCheckin(st,c),c.syncError);
+    registrar("check-in",await syncCheckin(st,c),c.syncError,c);
   for(const h of daily.habits)
-    registrar("água e sono",await syncHabits(st,h),h.syncError);
+    registrar("água e sono",await syncHabits(st,h),h.syncError,h);
   for(const sess of daily.sessions)
-    registrar("treino finalizado",await syncSessionRecord(st,sess),sess.syncError);
+    registrar("treino finalizado",await syncSessionRecord(st,sess),sess.syncError,sess);
   for(const m of pendingMessagesOf(st))
-    registrar("mensagem do chat",await syncChatMessage(st,m),chatSyncError);
+    registrar("mensagem do chat",await syncChatMessage(st,m),chatSyncError,m);
   for(const l of pendingLogsOf(st)){
     let ex=null;
     (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
@@ -2255,13 +2301,31 @@ async function saveStudentToDb(st){
     }));
     const okLog=await syncSetLog(st,ex||{id:l.exerciseId,name:l.exerciseName,group:l.group||"Outro"},
       l.setIndex,l.load,l.reps,l.rir??null,l.date,{silent:true});
-    registrar("registro de série",okLog,"série de "+(l.exerciseName||"exercício")+" não sincronizou.");
+    registrar("registro de série",okLog,"série de "+(l.exerciseName||"exercício")+" não sincronizou.",l);
   }
-  save(); render();
   if(falhas.length){
+    save(); render();
     const primeira=falhas[0];
     const outras=falhas.length>1 ? " (+"+(falhas.length-1)+" item(ns) também não salvaram)" : "";
     toast("⚠️ "+st.name+": treino salvo, mas "+primeira.label+" não salvou"+(primeira.erro?": "+primeira.erro:".")+outras);
+    return false;
+  }
+  /* Reconciliação final: tudo que sincronizou fica marcado como salvo
+     neste registro (duplicado local de série/comentário não fica
+     pendente fantasma) e o hash é refeito depois dos filhos — o botão
+     tem que virar ✅ Salvo verde junto do toast, sem ⚠️. Resíduo
+     antigo no banco não entra aqui: não é pendência. */
+  sucessos.forEach(x=>{ x.syncState="ok"; x.syncError=""; if("failed" in x) x.failed=false; });
+  st.syncState="ok"; st.syncError=""; st.anamnesisSyncError=""; st.billingSyncError="";
+  st.syncedHash=studentFingerprint(st); st.syncedAt=new Date().toISOString();
+  save(); render();
+  if(studentSaveState(st)!=="salvo"){
+    /* Render pode normalizar campo (ex.: cobrança) e mudar o hash:
+       refaz uma vez e re-renderiza, sem pedir outro toque. */
+    st.syncedHash=studentFingerprint(st); save(); render();
+  }
+  if(studentSaveState(st)!=="salvo"){
+    toast("⚠️ "+st.name+": treino salvo, mas ainda ficou uma pendência neste aparelho. Toque em 💾 Salvar de novo; se continuar, me avise.");
     return false;
   }
   const avisos=(st.syncWarnings&&st.syncWarnings.length)
@@ -2309,6 +2373,10 @@ async function fetchAllPaged(makeQuery){
 let loadRemoteRunning=false, sessionGeneration=0;
 async function loadRemoteStudents(){
   if(loadRemoteRunning) return;
+  /* Recarregar (polling 60s/voltar ao app) no meio de um 💾 Salvar
+     trocava a ficha e recriava pendência/resíduo na tela: espera o
+     salvamento terminar; o próximo ciclo recarrega normalmente. */
+  if(saveStudentInFlight.size || Object.keys(syncStudentLocks).length) return;
   loadRemoteRunning=true;
   try{ return await loadRemoteStudentsInner(); }finally{ loadRemoteRunning=false; }
 }
@@ -2377,15 +2445,22 @@ async function loadRemoteStudentsInner(){
         setTimeout(()=>toast("⚠️ "+prev.name+" foi alterado em outro aparelho e há pendência aqui. Confira e toque em 💾 Salvar para valer esta versão."),50);
       }
       return prev; }
-    const myDays = (days||[]).filter(d=>d.student_id===rs.id).map(rd=>({
+    /* Resíduo lembrado neste aparelho não volta ao treino ao
+       recarregar, mesmo continuando no banco: ele já foi removido do
+       planejamento e o salvamento tenta apagar de novo em silêncio. */
+    const residueDayIds=((prev&&prev.residueDayIds)||[]).filter(isUuid);
+    const residueExIds=((prev&&prev.residueExIds)||[]).filter(isUuid);
+    const myDays = (days||[]).filter(d=>d.student_id===rs.id && !residueDayIds.includes(d.id)).map(rd=>({
       id:rd.id, remoteId:rd.id, name:String(rd.name||"Treino").slice(0,80),
-      exercises:(exercises||[]).filter(e=>e.day_id===rd.id).map(exerciseFromRemote)
+      exercises:(exercises||[]).filter(e=>e.day_id===rd.id && !residueExIds.includes(e.id)).map(exerciseFromRemote)
     }));
     const fresh={id:localId, remoteId:rs.id, name:rs.name, code:rs.access_code, divisionName:rs.division_name||"",
-      days:myDays, week:normalizeWeek(rs.week_schedule),
+      days:myDays, week:normalizeWeek(rs.week_schedule).map(w=>residueDayIds.includes(w)?null:w),
       plan:rs.plan||"", dueDate:rs.due_date||"", goal:rs.goal||"", restrictions:rs.restrictions||"", cycleStart:rs.cycle_start||"", anamnesis:rs.anamnesis||{}, billing:Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},rs.billing||{}), syncState:"ok", syncError:""};
-    fresh.knownDayIds=myDays.map(d=>d.remoteId);
-    fresh.knownExIds=myDays.flatMap(d=>d.exercises.map(e=>e.remoteId));
+    fresh.residueDayIds=residueDayIds;
+    fresh.residueExIds=residueExIds;
+    fresh.knownDayIds=[...new Set([...myDays.map(d=>d.remoteId),...residueDayIds])];
+    fresh.knownExIds=[...new Set([...myDays.flatMap(d=>d.exercises.map(e=>e.remoteId)),...residueExIds])];
     fresh.syncedHash=studentFingerprint(fresh);
     if(prev && prev.syncedAt) fresh.syncedAt=prev.syncedAt;
     return fresh;
@@ -2989,6 +3064,9 @@ function mergePendingDaily(remoteArr, prevArr, fields, studentIdsNow){
     if(!isPendingDaily(x)) return;
     const remote=byKey[x.studentId+"|"+x.date];
     if(remote){
+      /* Local já "ok" (só sem remoteId, registro antigo) e o banco tem
+         o dia: já salvou — não recria pendência nem sobrescreve. */
+      if(x.syncState==="ok") return;
       fields.forEach(f=>{ remote[f]=(x[f]===undefined?null:x[f]); }); // pendente manda, inclusive campo limpo
       remote.syncState="pendente"; remote.syncError=x.syncError||"";
     } else {
