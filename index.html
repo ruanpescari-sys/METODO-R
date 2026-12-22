@@ -765,7 +765,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=24 (aluna: treino de hoje + Meu plano na Hoje; treinador: abrir aluno não salva sozinho)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=24 (aluna: treino de hoje + Meu plano na Hoje; treinador: abrir aluno não salva sozinho; Plano e cobrança/Planos e pagamentos abrem cobrança, nunca check-in)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -3983,7 +3983,7 @@ function planDatesStripHtml(st){
       <label>Começo do plano<input id="planStartTop" type="date" value="${esc(b.startDate||"")}"></label>
       <label>Vencimento<input id="planDueTop" type="date" value="${esc(st.dueDate||"")}"></label>
       <button class="btn small primary" id="savePlanDatesTop">Salvar datas</button>
-      <button class="btn small" data-goto="acompanhamento" data-student="${esc(st.id)}">Plano e cobrança</button>
+      <button class="btn small" data-goto="cobranca" data-student="${esc(st.id)}">Plano e cobrança</button>
     </div></div>`;
 }
 function dueDays(st){
@@ -4039,7 +4039,10 @@ function markPaid(st){
 function billingCardHtml(st){
   const b=billingOf(st), s=billingStatus(st);
   if(isTrainer()){
-    return `<details class="card section" data-billing-card><summary>💳 Plano e cobrança · ${esc(s.label)}</summary>
+    /* Cobrança do treinador mora em tela própria (currentTab="cobranca"),
+       aberta e no topo — nunca embaixo do check-in. O link de
+       pagamento/site abre fora do app, em nova aba. */
+    return `<details class="card section" data-billing-card open><summary>💳 Plano e cobrança · ${esc(s.label)}</summary>
     <div class="grid">
       <label>Plano<input id="plan" value="${esc(st.plan)}" placeholder="Ex.: Online mensal"></label>
       <label>Valor (R$)<input id="billAmount" inputmode="decimal" value="${esc(b.amount)}" placeholder="Ex.: 200"></label>
@@ -4055,6 +4058,7 @@ function billingCardHtml(st){
       <button class="btn primary" id="savePlan">Salvar cobrança</button>
       <button class="btn" id="markPaid">✅ Marcar como pago e renovar</button>
     </div>
+    ${payLinkFor(st)?`<div class="row"><a class="btn primary big pay-btn" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">💳 Abrir link de pagamento / site</a></div>`:""}
     ${b.lastPaidAt?`<p class="muted">Último pagamento: ${dataBR2(b.lastPaidAt)}</p>`:""}
     ${(b.history||[]).length?`<table>${b.history.slice(0,6).map(h=>`<tr><td>${dataBR2(h.paidAt)}</td><td>${esc(h.plan||"plano")}</td><td>${h.amount?"R$ "+esc(h.amount):"-"}</td></tr>`).join("")}</table>
     <button class="btn small" id="undoPaid">Desfazer última renovação</button>`:""}
@@ -4155,7 +4159,7 @@ function collectAlerts(){
       if(unreadCommentRows.length) alerts.push({key:"comments:"+s.id+":"+latestAlertId(unreadCommentRows)+":"+unreadCommentRows.length,icon:"💬",kind:"comments",
         text:unreadCommentRows.length+" comentário(s) de "+s.name+" no treino",tab:"treino",studentId:s.id});
       const st=billingStatus(s);
-      if(st.days!==null&&st.days<=7) alerts.push({key:"due:"+s.id+":"+s.dueDate+":"+(st.days<0?"vencido":st.days===0?"hoje":"7d"),icon:"💳",text:s.name+" "+st.label,tab:"acompanhamento",studentId:s.id});
+      if(st.days!==null&&st.days<=7) alerts.push({key:"due:"+s.id+":"+s.dueDate+":"+(st.days<0?"vencido":st.days===0?"hoje":"7d"),icon:"💳",text:s.name+" "+st.label,tab:"cobranca",studentId:s.id});
     });
     const recent=(DB.sessions||[]).filter(x=>{ const dias=(Date.now()-new Date(x.date+"T12:00"))/86400000; return dias>=-1&&dias<=2; })
       .sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,8);
@@ -5036,7 +5040,7 @@ function normalizeTab(){
     if(currentTab==="painel") currentTab="alunos";
   }else if(session){
     if(currentTab==="avaliacao") currentTab="progresso";
-    else if(["painel","alunos","divisoes","biblioteca","mais","importar"].includes(currentTab)) currentTab="treino";
+    else if(["painel","alunos","divisoes","biblioteca","mais","importar","cobranca"].includes(currentTab)) currentTab="treino";
   }
 }
 function unreadChatCount(){
@@ -5082,7 +5086,7 @@ function render(){
   normalizeTab();
   const tabs = isTrainer()?TABS_TRAINER:TABS_STUDENT;
   const unread=unreadChatCount();
-  const tabAtiva=id=>currentTab===id || (id==="mais" && ["divisoes","biblioteca","importar"].includes(currentTab));
+  const tabAtiva=id=>currentTab===id || (id==="mais" && ["divisoes","biblioteca","importar"].includes(currentTab)) || (id==="treino" && currentTab==="cobranca");
   $("#tabs").innerHTML = tabs.map(([id,label])=>`<button class="btn ${tabAtiva(id)?"active":""}" data-tab="${id}" aria-current="${tabAtiva(id)}">${label}${id==="chat"&&unread?` <span class="chat-badge">${unread}</span>`:""}</button>`).join("");
   document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{currentTab=b.dataset.tab;render();});
   renderDue(); renderNotifBadge();
@@ -5097,6 +5101,7 @@ function render(){
   else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); const pst=student(); if(pst && !isTrainer()) bindAvaliacao({skipRefresh:true}); drawCharts(); }
   else if(currentTab==="avaliacao") el.innerHTML=viewAvaliacao(), bindAvaliacao();
   else if(currentTab==="acompanhamento") el.innerHTML=viewAcomp(), bindAcomp();
+  else if(currentTab==="cobranca") el.innerHTML=viewCobranca(), bindCobranca();
   else { currentTab=isTrainer()?"alunos":"treino"; el.innerHTML=isTrainer()?viewAlunos():viewTreino(); isTrainer()?bindAlunos():bindTreino(); }
   restoreDrafts(cap);
 }
@@ -6486,7 +6491,7 @@ function viewTreino(){
     <details class="more"><summary>Mais opções</summary>
       <div class="row plan-actions">
         <button class="btn big-action" id="editDivision">✏️ Editar / trocar divisão</button>
-        ${payLinkFor(st)?`<a class="btn big-action" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Planos e pagamentos</a>`:""}
+        <button class="btn big-action" data-goto="cobranca" data-student="${esc(st.id)}">Planos e pagamentos</button>
       </div>
     </details>`:""}
     ${profileShortcuts(st,"treino")}
@@ -8343,6 +8348,24 @@ function bindAvaliacao(opts){
   });
 }
 
+/* Plano e cobrança (treinador): tela própria, aberta no topo.
+   Antes morava recolhida embaixo do check-in (aba acompanhamento) e
+   "Plano e cobrança" caía no check-in — bug relatado em 22/12/2026.
+   Aluna não tem esta tela: o Meu plano dela fica na aba Hoje. */
+function viewCobranca(){
+  const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
+  return studentPicker()+`
+  <div class="card"><h2>💳 Planos e pagamentos — ${esc(st.name)}</h2>
+  <p class="muted">Valor, ciclo, datas e link de pagamento desta aluna. O link abre fora do app, em nova aba.</p>
+  <div class="row"><button class="btn" data-goto="treino" data-student="${esc(st.id)}">← Voltar ao treino</button></div></div>`
+  +billingCardHtml(st)+profileShortcuts(st,"cobranca");
+}
+function bindCobranca(){
+  bindStudentPicker(); bindShortcuts();
+  const st=student(); if(!st) return;
+  bindBilling(st);
+}
+
 /* Acompanhamento — check-in limpo: como está hoje, dor, água em
    litros e sono em horas. Ciclo/cardio/passos/hábitos saíram da tela
    (dados antigos preservados no banco). */
@@ -8379,12 +8402,12 @@ function viewAcomp(){
     ${ckHoje.syncState==="erro"||habHoje.syncState==="erro"?`<p class="sync-warn">⚠️ Check-in de hoje só neste aparelho: ${esc(ckHoje.syncError||habHoje.syncError||"será reenviado ao reabrir o app.")}</p>`:""}
     <table><tr><th>Data</th><th>Estado</th><th>Dor muscular</th><th>Dor articular</th><th>Água</th><th>Sono</th><th></th></tr>${historico}</table>
   </details>
-  ${photosCardHtml(st)}`+(isTrainer()?billingCardHtml(st):"");
+  ${photosCardHtml(st)}`;
 }
 function bindAcomp(){
   bindStudentPicker();
   const st=student(); if(!st) return;
-  bindBilling(st); bindShortcuts(); bindPhotos(st);
+  bindShortcuts(); bindPhotos(st);
   document.querySelectorAll("[data-energy]").forEach(b=>b.onclick=()=>{
     const input=$("#ckEnergy"), selected=input.value===b.dataset.energy;
     input.value=selected?"":b.dataset.energy;
@@ -8498,7 +8521,6 @@ async function restaurarSessaoOuConvite(){
 }
 bootStarted=true;
 restaurarSessaoOuConvite();
-
 </script>
 <script async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onload="window.__metodoRSupabaseReady&&window.__metodoRSupabaseReady()"></script>
 </body>
