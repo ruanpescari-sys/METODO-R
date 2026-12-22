@@ -1184,7 +1184,7 @@ function normalizeDb(db){
     if(!Array.isArray(x.billing.history)) x.billing.history=[];
     if(x.code) x.code=String(x.code).trim().toUpperCase();
     /* Erro antigo gravado no aparelho nunca volta cru para a tela. */
-    if(/já existe um registro com esse código|já existe no banco e não consegui juntar|já está em uso por outro cadastro/i.test(x.syncError||""))
+    if(/já existe um registro com esse código|já existe no banco e não consegui juntar|já está em uso por outro cadastro|Este cadastro já existia no banco\. Toque em 💾 Salvar de novo que eu junto automaticamente/i.test(x.syncError||""))
       x.syncError="Não salvou da última vez. Toque em 💾 Salvar de novo que agora ele junta o cadastro ou gera um código novo sozinho, sem perder o treino.";
   });
   juntarTodasDuplicadasLocais(db);
@@ -1549,6 +1549,47 @@ function erroDuplicadoBanco(err){
   const msg=String((err && err.message)||err||"");
   return String((err&&err.code)||"")==="23505"||/duplicate key|unique constraint|violates unique/i.test(msg);
 }
+/* Salva registro com client_id (avaliação, foto, foto postural, laudo)
+   resolvendo duplicado NA MESMA tentativa, sem depender de upsert:
+   o upsert com onConflict exige índice único exatamente igual — índice
+   parcial (postural) ou ainda não criado fazia o banco recusar com
+   42P10 em todo toque, e o botão nunca saía do ⚠️. Aqui: atualiza pelo
+   id conhecido; se esse id está preso em outro cadastro (duplicado) ou
+   sumiu, adota o registro deste aluno com o mesmo client_id; se não
+   existe, cria; se a criação bater em duplicado, busca e adota. Só
+   devolve o erro de duplicado quando o registro é invisível para o
+   treinador (outra conta, RLS) — aí quem chama gera um client_id novo
+   e tenta de novo, ainda no mesmo toque. */
+async function salvarPorClientId(table,row,remoteId,insertRow){
+  insertRow=insertRow||row;
+  const atualizar=async id=>{
+    const {data,error}=await sb.from(table).update(row).eq("id",id).select("*");
+    if(error) throw error;
+    return data&&data[0];
+  };
+  const buscar=async()=>{
+    const {data,error}=await sb.from(table).select("*")
+      .eq("student_id",row.student_id).eq("client_id",row.client_id).maybeSingle();
+    if(error) throw error;
+    return data;
+  };
+  if(isUuid(remoteId)){
+    try{ const upd=await atualizar(remoteId); if(upd) return upd; }
+    catch(err){ if(!erroDuplicadoBanco(err)) throw err; }
+  }
+  let existente=await buscar();
+  if(existente){ const upd=await atualizar(existente.id); return upd||existente; }
+  try{
+    const {data,error}=await sb.from(table).insert(insertRow).select("*").single();
+    if(error) throw error;
+    return data;
+  }catch(err){
+    if(!erroDuplicadoBanco(err)) throw err;
+    existente=await buscar();
+    if(existente){ const upd=await atualizar(existente.id); return upd||existente; }
+    throw err;
+  }
+}
 /* NUNCA devolve o texto cru do banco/servidor para a tela: sempre pt-BR
    simples dizendo o próximo passo. O detalhe técnico fica no console. */
 function traduzErroSync(err){
@@ -1557,7 +1598,7 @@ function traduzErroSync(err){
   if(/permission denied/i.test(msg)) return "O banco não deixou salvar por permissão. Me avise para eu te passar o arquivo certo; depois toque em 💾 Salvar de novo.";
   if(/row-level security|violates row-level/i.test(msg)) return "O banco bloqueou por segurança. Confira se entrou como treinador e toque em 💾 Salvar de novo.";
   if(/foreign key/i.test(msg)) return "Um registro ligado a este aluno não foi encontrado no banco. Toque em 💾 Salvar de novo; se continuar, me avise.";
-  if(erroDuplicadoBanco(err)) return "Este cadastro já existia no banco. Toque em 💾 Salvar de novo que eu junto automaticamente — e, se o código estiver em uso, gero um código novo sem perder o treino.";
+  if(erroDuplicadoBanco(err)) return "Um registro igual já existia no banco e não consegui juntar automaticamente desta vez. Tire um print e me avise — o treino continua salvo neste aparelho.";
   if(/fetch|network|failed to fetch|load failed|tempo esgotado|abort/i.test(msg)) return "Falha de conexão. Confira a internet e toque em 💾 Salvar de novo.";
   if(/jwt|token.*expired|not authenticated|invalid.*session/i.test(msg)) return "Sua sessão de treinador expirou. Saia, entre de novo como treinador e toque em 💾 Salvar.";
   if(faltaSchemaBanco(err,[])) return "Falta atualizar o banco para esta função. Me avise para eu te passar o arquivo certo; depois toque em 💾 Salvar de novo.";
@@ -1665,7 +1706,7 @@ async function salvarLinhaAluno(st, base){
   const atualizar=async()=>{
     const {data:upd,error}=await sb.from("students").update(base).eq("id",st.remoteId).select("id");
     if(error) throw error;
-    if(!upd||!upd.length) throw erroAmigavel("Não encontrei este aluno no banco. Toque em 💾 Salvar de novo; se continuar, me avise.");
+    return !!(upd&&upd.length);
   };
   const inserir=async()=>{
     const {data,error}=await sb.from("students").insert(base).select("id").single();
@@ -1681,7 +1722,22 @@ async function salvarLinhaAluno(st, base){
      gravação) adota o cadastro próprio que apareceu. */
   for(let tentativa=0;tentativa<6;tentativa++){
     try{
-      if(isUuid(st.remoteId)) await atualizar(); else await inserir();
+      if(isUuid(st.remoteId)){
+        if(await atualizar()) return st.remoteId;
+        /* Atualizou 0 linhas: o cadastro sumiu entre a lista e a
+           gravação (excluído no banco ou de outra conta). Reconcilia
+           agora, no mesmo toque: adota o dono do código ou cria novo. */
+        proprios=await listarAlunosDoTreinador();
+        const donoAgora=porCodigo();
+        if(donoAgora&&donoAgora.id!==st.remoteId){
+          desligarTreinoRemoto(st); st.remoteId=donoAgora.id; continue;
+        }
+        if(!proprios.some(r=>r.id===st.remoteId)){
+          st.remoteId=null; desligarTreinoRemoto(st); continue;
+        }
+        throw erroAmigavel("Não encontrei este aluno no banco ao salvar. Tire um print e me avise — o treino continua salvo neste aparelho.");
+      }
+      await inserir();
       return st.remoteId;
     }catch(err){
       if(!erroDuplicadoBanco(err)) throw err;
@@ -1721,7 +1777,7 @@ async function syncStudentInner(st, opts){
        duplicar o treino. Id que não é deste aluno é desligado. Só apaga
        do banco o que esta ficha já conhecia (knownDayIds/knownExIds):
        dia que só existe no banco nunca some por um salvamento. */
-    const {data:remoteDays,error:rdErr} = await sb.from("workout_days").select("id,name,position").eq("student_id", st.remoteId).order("position");
+    let {data:remoteDays,error:rdErr} = await sb.from("workout_days").select("id,name,position").eq("student_id", st.remoteId).order("position");
     if(rdErr) throw rdErr;
     const remoteDayIds=new Set((remoteDays||[]).map(d=>d.id));
     let remoteExAll=[];
@@ -1746,17 +1802,42 @@ async function syncStudentInner(st, opts){
       if(cand){ d.remoteId=cand.id; diasUsados.add(cand.id); }
     });
     const keepDays = new Set();
-    for(let di=0; di<st.days.length; di++){
-      const day = st.days[di];
-      if(isUuid(day.remoteId)){
-        const {data:upd,error} = await sb.from("workout_days").update({name:day.name, position:di}).eq("id", day.remoteId).select("id");
-        if(error) throw error;
-        if(!upd || !upd.length){ day.remoteId=null; const {data,error:e2}=await sb.from("workout_days").insert({student_id:st.remoteId,name:day.name,position:di}).select("id").single(); if(e2) throw e2; day.remoteId=data.id; }
-      } else {
+    /* Duplicado ao gravar dia/exercício (registro já existia com outro
+       nome/posição) nunca trava o salvamento: busca de novo, adota o
+       registro existente pelo nome ou pela posição e atualiza — tudo
+       no mesmo toque, sem duplicar o treino. */
+    const atualizarDia=async(day,di)=>{
+      let {data:upd,error} = await sb.from("workout_days").update({name:day.name, position:di}).eq("id", day.remoteId).select("id");
+      if(error && erroDuplicadoBanco(error))
+        ({data:upd,error} = await sb.from("workout_days").update({name:day.name}).eq("id", day.remoteId).select("id"));
+      if(error) throw error;
+      return !!(upd&&upd.length);
+    };
+    const salvarDia=async(day,di)=>{
+      if(isUuid(day.remoteId) && await atualizarDia(day,di)) return;
+      day.remoteId=null;
+      try{
         const {data,error} = await sb.from("workout_days").insert({student_id:st.remoteId, name:day.name, position:di}).select("id").single();
         if(error) throw error;
         day.remoteId = data.id;
+      }catch(err){
+        if(!erroDuplicadoBanco(err)) throw err;
+        const {data:agora,error:rErr} = await sb.from("workout_days").select("id,name,position").eq("student_id", st.remoteId).order("position");
+        if(rErr) throw rErr;
+        if(agora) remoteDays=agora;
+        const cand=(agora||[]).find(r=>!keepDays.has(r.id)&&normExName(r.name)===normExName(day.name))
+          ||(agora||[]).find(r=>!keepDays.has(r.id)&&r.position===di);
+        if(!cand) throw err;
+        day.remoteId=cand.id;
+        if(!await atualizarDia(day,di)) throw err;
+        const {data:exRows,error:exErr} = await sb.from("exercises").select("id,day_id,name,position").eq("day_id", day.remoteId).order("position");
+        if(exErr) throw exErr;
+        remoteExAll=remoteExAll.filter(e=>e.day_id!==day.remoteId).concat(exRows||[]);
       }
+    };
+    for(let di=0; di<st.days.length; di++){
+      const day = st.days[di];
+      await salvarDia(day,di);
       keepDays.add(day.remoteId);
       const remoteEx=exDoDiaRemoto(day.remoteId);
       const remoteExIds=new Set(remoteEx.map(e=>e.id));
@@ -1770,35 +1851,63 @@ async function syncStudentInner(st, opts){
         if(cand){ e.remoteId=cand.id; exUsados.add(cand.id); }
       });
       const keepEx = new Set();
+      const atualizarEx=async(e,row)=>{
+        let {data:upd,error} = await sb.from("exercises").update(row).eq("id", e.remoteId).select("id");
+        if(error && erroDuplicadoBanco(error)){
+          const semPosicao={...row}; delete semPosicao.position;
+          ({data:upd,error} = await sb.from("exercises").update(semPosicao).eq("id", e.remoteId).select("id"));
+        }
+        if(error) throw error;
+        return !!(upd&&upd.length);
+      };
       for(let ei=0; ei<day.exercises.length; ei++){
         const e = day.exercises[ei];
         const row = {day_id:day.remoteId, name:e.name, muscle_group:e.group||"Outro", method:e.method||"Séries fixas",
           sets:e.sets||3, rep_range:String(e.reps||"8-12"), rest_seconds:(e.rest??90), duration_seconds:durationOf(e), video_url:e.video||"", notes:e.notes||"", position:ei};
-        if(isUuid(e.remoteId)){
-          const {data:upd,error} = await sb.from("exercises").update(row).eq("id", e.remoteId).select("id");
-          if(error) throw error;
-          if(!upd || !upd.length){ const {data,error:e2}=await sb.from("exercises").insert(row).select("id").single(); if(e2) throw e2; e.remoteId=data.id; }
-        } else {
-          const {data,error} = await sb.from("exercises").insert(row).select("id").single();
-          if(error) throw error;
-          e.remoteId = data.id;
+        if(!(isUuid(e.remoteId) && await atualizarEx(e,row))){
+          e.remoteId=null;
+          try{
+            const {data,error} = await sb.from("exercises").insert(row).select("id").single();
+            if(error) throw error;
+            e.remoteId = data.id;
+          }catch(err){
+            if(!erroDuplicadoBanco(err)) throw err;
+            const {data:agora,error:rErr} = await sb.from("exercises").select("id,day_id,name,position").eq("day_id", day.remoteId).order("position");
+            if(rErr) throw rErr;
+            const cand=(agora||[]).find(r=>!keepEx.has(r.id)&&normExName(r.name)===normExName(e.name))
+              ||(agora||[]).find(r=>!keepEx.has(r.id)&&r.position===ei);
+            if(!cand) throw err;
+            e.remoteId=cand.id;
+            if(!await atualizarEx(e,row)) throw err;
+          }
         }
         keepEx.add(e.remoteId);
       }
       for(const re of remoteEx) if(!keepEx.has(re.id) && (st.knownExIds||[]).includes(re.id)){ const {error:dErr}=await sb.from("exercises").delete().eq("id", re.id); if(dErr) throw dErr; }
     }
     for(const rd of (remoteDays||[])) if(!keepDays.has(rd.id) && (st.knownDayIds||[]).includes(rd.id)){ const {error:dErr}=await sb.from("workout_days").delete().eq("id", rd.id); if(dErr) throw dErr; }
+    /* Semana/anamnese/cobrança são colunas do mesmo cadastro: se a
+       gravação bater em duplicado ou atualizar 0 linhas, reconcilia a
+       ficha e tenta de novo na mesma tentativa — nunca pede outro toque. */
+    const atualizarColunaAluno=async payload=>{
+      let {data,error} = await sb.from("students").update(payload).eq("id", st.remoteId).select("id");
+      if(!error && data && data.length) return null;
+      if(error && !erroDuplicadoBanco(error)) return error;
+      await salvarLinhaAluno(st, base);
+      ({data,error} = await sb.from("students").update(payload).eq("id", st.remoteId).select("id"));
+      if(error) return error;
+      return data&&data.length ? null
+        : erroAmigavel("não encontrei este aluno no banco ao salvar. Tire um print e me avise.");
+    };
     const weekRemote = (st.week||[]).map(entry=>{ if(isActiveRest(entry)) return {rest:"active",note:activeRestNote(entry)}; const d=st.days.find(x=>x.id===entry); return d && isUuid(d.remoteId) ? d.remoteId : null; });
     while(weekRemote.length<7) weekRemote.push(null);
-    const {data:wUpd,error:wErr} = await sb.from("students").update({week_schedule:weekRemote.slice(0,7)}).eq("id", st.remoteId).select("id");
+    const wErr = await atualizarColunaAluno({week_schedule:weekRemote.slice(0,7)});
     if(wErr) throw wErr;
-    if(!wUpd || !wUpd.length) throw erroAmigavel("Não encontrei este aluno no banco ao salvar a semana. Toque em 💾 Salvar de novo; se continuar, me avise.");
     // Anamnese (coluna criada por supabase/avaliacoes.sql). Se ainda não rodou,
     // o resto já salvou: avisa sem marcar o aluno como não salvo.
     st.anamnesisSyncError="";
     if(st.anamnesis && Object.keys(st.anamnesis).length){
-      const {data:aUpd,error:aErr0} = await sb.from("students").update({anamnesis:st.anamnesis}).eq("id", st.remoteId).select("id");
-      const aErr=aErr0 || (!aUpd||!aUpd.length ? erroAmigavel("não encontrei este aluno no banco. Toque em 💾 Salvar de novo.") : null);
+      const aErr = await atualizarColunaAluno({anamnesis:st.anamnesis});
       if(aErr){
         st.anamnesisSyncError=faltaSchemaBanco(aErr,["anamnesis"])
           ? "a anamnese não salvou: rode supabase/avaliacoes.sql no Supabase."
@@ -1809,8 +1918,7 @@ async function syncStudentInner(st, opts){
     }
     st.billingSyncError="";
     if(st.billing && Object.keys(st.billing).length){
-      const {data:bUpd,error:bErr0} = await sb.from("students").update({billing:st.billing}).eq("id", st.remoteId).select("id");
-      const bErr=bErr0 || (!bUpd||!bUpd.length ? erroAmigavel("não encontrei este aluno no banco. Toque em 💾 Salvar de novo.") : null);
+      const bErr = await atualizarColunaAluno({billing:st.billing});
       if(bErr){
         st.billingSyncError=faltaSchemaBanco(bErr,["billing"])
           ? "a cobrança não salvou: rode supabase/melhorias.sql no Supabase."
@@ -1869,6 +1977,11 @@ function studentSaveState(st){
 async function saveStudentToDb(st){
   if(!st) return false;
   st.conflict=false; st.conflictWarned=false;
+  /* Dois toques seguidos: o segundo espera o primeiro terminar e
+     confirma o resultado — nunca entra em loop nem duplica. */
+  for(let i=0;i<3 && st.syncState==="enviando" && syncStudentLocks[st.id];i++){
+    try{ await syncStudentLocks[st.id]; }catch(e){}
+  }
   if(st.syncState==="enviando"){ toast("⏳ "+st.name+" já está salvando no banco..."); return false; }
   if(studentSaveState(st)==="salvo" && !pendingCommentsOf(st).length){ toast("✅ "+st.name+" já está salvo no banco."); return true; }
   const pending=pendingAssessmentsOf(st);
@@ -2374,24 +2487,39 @@ async function syncExerciseComment(st, e, c){
       if(!isUuid(st.remoteId) || (e && !isUuid(e.remoteId||e.id)))
         await syncStudent(st,{silent:true,render:false});
       if(!isUuid(st.remoteId)) throw new Error("Aluno ainda não salvo no banco.");
+      let cid=clientId;
       const {data:existing,error:selErr}=await comTimeout(sb.from("exercise_comments")
-        .select("*").eq("client_id",clientId).maybeSingle(),20000);
+        .select("*").eq("client_id",cid).maybeSingle(),20000);
       if(selErr) throw selErr;
-      let row=existing;
+      let row=(existing && existing.student_id===st.remoteId) ? existing : null;
+      if(existing && !row) cid=clientId+":"+uid(); // client_id de outro aluno: não adota, gera novo
       if(!row){
         const exId=e && isUuid(e.remoteId||e.id) ? (e.remoteId||e.id) : exerciseRemoteId;
-        const {data,error}=await comTimeout(sb.from("exercise_comments").insert({
-          student_id:st.remoteId, exercise_id:exId,
-          exercise_name:c.exerciseName||null, author:c.author||"Treinador",
-          sender:commentSender(c), body:String(c.text||"").slice(0,2000),
-          client_id:clientId, read_at:c.readAt||null}).select("*").single(),20000);
-        if(error){
+        const inserirComentario=async client_id=>{
+          const {data,error}=await comTimeout(sb.from("exercise_comments").insert({
+            student_id:st.remoteId, exercise_id:exId,
+            exercise_name:c.exerciseName||null, author:c.author||"Treinador",
+            sender:commentSender(c), body:String(c.text||"").slice(0,2000),
+            client_id, read_at:c.readAt||null}).select("*").single(),20000);
+          if(error) throw error;
+          return data;
+        };
+        try{ row=await inserirComentario(cid); }
+        catch(error){
+          if(!erroDuplicadoBanco(error)) throw error;
           const {data:again}=await sb.from("exercise_comments")
-            .select("*").eq("client_id",clientId).maybeSingle();
-          if(!again) throw error;
-          row=again;
-        } else row=data;
+            .select("*").eq("client_id",cid).maybeSingle();
+          if(again && again.student_id===st.remoteId) row=again;
+          else{
+            /* Duplicado invisível: o client_id está preso num cadastro
+               de outra conta e o RLS esconde a linha. Gera um client_id
+               novo e envia o comentário ainda neste toque. */
+            cid=cid+":"+uid();
+            row=await inserirComentario(cid);
+          }
+        }
       }
+      c.clientId=cid;
       c.id=row.id; c.remoteId=row.id;
       c.exerciseId=row.exercise_id||c.exerciseId;
       c.exerciseName=row.exercise_name||c.exerciseName;
@@ -3900,16 +4028,16 @@ async function syncPhoto(st, photo, opts){
       photo.remoteId=data; photo.id=data;
     } else if(trainerUser && isUuid(st.remoteId)){
       if(!photo.clientId) photo.clientId="photo:"+(st.code||st.id)+":"+photo.id;
-      const row={student_id:st.remoteId,photo_date:photo.date,data_url:photo.dataUrl,label:photo.label||"",client_id:photo.clientId};
-      if(isUuid(photo.remoteId)){
-        const {data:upd,error}=await sb.from("progress_photos").update(row).eq("id",photo.remoteId).select("id");
-        if(error) throw error;
-        if(!upd||!upd.length){ const {data,error:e2}=await sb.from("progress_photos").upsert(row,{onConflict:"student_id,client_id"}).select("id").single(); if(e2) throw e2; photo.remoteId=data.id; photo.id=data.id; }
-      } else {
-        const {data,error}=await sb.from("progress_photos").upsert(row,{onConflict:"student_id,client_id"}).select("id").single();
-        if(error) throw error;
-        photo.remoteId=data.id; photo.id=data.id;
+      const row={student_id:st.remoteId,photo_date:photo.date,label:photo.label||"",client_id:photo.clientId};
+      if(photo.dataUrl) row.data_url=photo.dataUrl; // sem imagem local, nunca apaga a do banco
+      let data;
+      try{ data=await salvarPorClientId("progress_photos",row,photo.remoteId,{...row,data_url:photo.dataUrl||""}); }
+      catch(err){
+        if(!erroDuplicadoBanco(err)) throw err;
+        photo.clientId="photo:"+(st.code||st.id)+":"+photo.id+":"+uid(); row.client_id=photo.clientId;
+        data=await salvarPorClientId("progress_photos",row,null,{...row,data_url:photo.dataUrl||""});
       }
+      photo.remoteId=data.id; photo.id=data.id;
     } else throw new Error("Aluno ainda não salvo no banco.");
     photo.syncState="ok"; photo.syncError=""; photo.studentCode=st.code;
     save(); return true;
@@ -4196,18 +4324,19 @@ async function syncPosturalPhoto(st,photo,opts){
       const row={student_id:st.remoteId,position:photo.position,photo_date:photo.date,
         lines:photo.lines,client_id:photo.clientId,updated_at:new Date().toISOString()};
       if(photo.dataUrl) row.data_url=photo.dataUrl;
-      let data=null;
-      if(isUuid(photo.remoteId)){
-        const {data:upd,error}=await sb.from("postural_photos").update(row).eq("id",photo.remoteId).select("*");
-        if(error) throw error;
-        data=upd&&upd[0];
+      if(!photo.dataUrl && !isUuid(photo.remoteId)){
+        const {data:existente}=await sb.from("postural_photos").select("id")
+          .eq("student_id",st.remoteId).eq("client_id",photo.clientId).maybeSingle();
+        if(!existente) throw new Error("Foto postural sem imagem para salvar.");
       }
-      if(!data){
+      let data;
+      try{ data=await salvarPorClientId("postural_photos",row,photo.remoteId,
+        photo.dataUrl?{...row,data_url:photo.dataUrl}:row); }
+      catch(err){
+        if(!erroDuplicadoBanco(err)) throw err;
         if(!photo.dataUrl) throw new Error("Foto postural sem imagem para salvar.");
-        const {data:up,error}=await sb.from("postural_photos")
-          .upsert({...row,data_url:photo.dataUrl},{onConflict:"student_id,client_id"}).select("*").single();
-        if(error) throw error;
-        data=up;
+        photo.clientId="postural:"+(st.code||st.id)+":"+photo.id+":"+uid(); row.client_id=photo.clientId;
+        data=await salvarPorClientId("postural_photos",row,null,{...row,data_url:photo.dataUrl});
       }
       const oldId=photo.id;
       photo.remoteId=data.id; photo.id=data.id;
@@ -4235,17 +4364,12 @@ async function syncPosturalComment(st,comment,opts){
     const row={student_id:st.remoteId,photo_id:comment.photoId,
       author:"Treinador",body:String(comment.body||"").trim().slice(0,4000),
       client_id:comment.clientId,updated_at:new Date().toISOString()};
-    let data=null;
-    if(isUuid(comment.remoteId)){
-      const {data:upd,error}=await sb.from("postural_comments").update(row).eq("id",comment.remoteId).select("*");
-      if(error) throw error;
-      data=upd&&upd[0];
-    }
-    if(!data){
-      const {data:up,error}=await sb.from("postural_comments")
-        .upsert(row,{onConflict:"student_id,client_id"}).select("*").single();
-      if(error) throw error;
-      data=up;
+    let data;
+    try{ data=await salvarPorClientId("postural_comments",row,comment.remoteId); }
+    catch(err){
+      if(!erroDuplicadoBanco(err)) throw err;
+      comment.clientId="laudo:"+(st.code||st.id)+":"+comment.id+":"+uid(); row.client_id=comment.clientId;
+      data=await salvarPorClientId("postural_comments",row,null);
     }
     comment.remoteId=data.id; comment.id=data.id;
     comment.createdAt=data.created_at||comment.createdAt;
@@ -6904,10 +7028,15 @@ async function syncChatMessage(st, msg){
       if(error || !data) throw error || new Error("student_send_message retornou vazio");
       msg.id=data.id; msg.createdAt=data.created_at; msg.readAt=data.read_at||null;
     } else if(trainerUser && isUuid(st.remoteId)){
-      const {data,error} = await comTimeout(sb.from("messages")
-        .upsert({student_id:st.remoteId,sender:"trainer",body:msg.body,client_id:msg.clientId},{onConflict:"student_id,client_id"}).select("*").single(), 20000);
-      if(error) throw error;
-      msg.id=data.id; msg.createdAt=data.created_at; msg.readAt=data.read_at||null;
+      const row={student_id:st.remoteId,sender:"trainer",body:msg.body,client_id:msg.clientId};
+      let data;
+      try{ data=await salvarPorClientId("messages",row,isUuid(msg.remoteId)?msg.remoteId:null); }
+      catch(err){
+        if(!erroDuplicadoBanco(err)) throw err;
+        msg.clientId=msg.clientId+":"+uid(); row.client_id=msg.clientId;
+        data=await salvarPorClientId("messages",row,null);
+      }
+      msg.id=data.id; msg.remoteId=data.id; msg.createdAt=data.created_at; msg.readAt=data.read_at||null;
     } else throw new Error("Aluno ainda não salvo no banco.");
     msg.failed=false; msg.syncState="ok"; chatSyncError="";
     save();
@@ -7733,20 +7862,19 @@ async function syncAssessment(st, x, opts){
     skinfolds:x.folds||{}, circumferences:x.circ||{}, density:x.density,
     body_fat_pct:x.bodyFat, fat_mass_kg:x.fatMass, lean_mass_kg:x.leanMass, notes:x.notes||""};
   try{
-    if(isUuid(x.remoteId)){
-      const {data:upd,error}=await sb.from("assessments").update(row).eq("id",x.remoteId).select("id");
-      if(error) throw error;
-      if(!upd||!upd.length){ const {data,error:e2}=await sb.from("assessments").upsert(row,{onConflict:"student_id,client_id"}).select("id").single(); if(e2) throw e2; x.remoteId=data.id; }
-    }else{
-      const {data,error}=await sb.from("assessments").upsert(row,{onConflict:"student_id,client_id"}).select("id").single();
-      if(error) throw error;
-      x.remoteId=data.id;
+    let data;
+    try{ data=await salvarPorClientId("assessments",row,x.remoteId); }
+    catch(err){
+      if(!erroDuplicadoBanco(err)) throw err;
+      x.clientId="assessment:"+(st.code||st.id)+":"+x.id+":"+uid(); row.client_id=x.clientId;
+      data=await salvarPorClientId("assessments",row,null);
     }
+    x.remoteId=data.id;
     x.syncState="ok"; x.syncError=""; save(); return true;
   }catch(err){
     console.warn("syncAssessment", err);
     x.syncState="erro";
-    x.syncError=/assessments|schema cache|does not exist|relation/i.test(String((err&&err.message)||err))
+    x.syncError=faltaSchemaBanco(err,["assessments"])
       ? "rode supabase/avaliacoes.sql no Supabase e toque em 💾 Salvar."
       : traduzErroSync(err);
     save();
