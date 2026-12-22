@@ -765,7 +765,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=24 (aluna: treino de hoje + Meu plano na Hoje; treinador: abrir aluno não salva sozinho; Plano e cobrança/Planos e pagamentos abrem cobrança, nunca check-in)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=25 (treinador: ao entrar, salva automaticamente todos os alunos pendentes de uma vez; abrir aluno/polling continua sem salvar sozinho)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -2286,23 +2286,30 @@ function studentSaveState(st){
    específicos e só então avisa. Duplicado é resolvido na adoção
    (salvarPorClientId/salvarPorChaveNatural), nunca vira loop. */
 const saveStudentInFlight=new Set();
-async function saveStudentToDb(st){
+async function saveStudentToDb(st, opts){
   if(!st) return false;
   saveStudentInFlight.add(st.id);
-  try{ return await saveStudentToDbInner(st); }
+  try{ return await saveStudentToDbInner(st, opts||{}); }
   finally{ saveStudentInFlight.delete(st.id); }
 }
-async function saveStudentToDbInner(st){
+async function saveStudentToDbInner(st, opts){
+  opts=opts||{};
+  /* Lote da entrada (atualizar=25): coleta os avisos em vez de um toast
+     por aluno e não renderiza no meio (sessão ainda entrando; render
+     aqui poderia abrir chat/marcar lida ou passear por aluno). O lote
+     mostra um feedback só no fim e a tela renderiza ao entrar. */
+  const avisar=msg=>{ if(Array.isArray(opts.coletarAvisos)) opts.coletarAvisos.push(msg); else toast(msg); };
+  const renderSave=()=>{ if(!opts.semRender) render(); };
   st.conflict=false; st.conflictWarned=false;
   /* Dois toques seguidos: o segundo espera o primeiro terminar e
      confirma o resultado — nunca entra em loop nem duplica. */
   for(let i=0;i<3 && st.syncState==="enviando" && syncStudentLocks[st.id];i++){
     try{ await syncStudentLocks[st.id]; }catch(e){}
   }
-  if(st.syncState==="enviando"){ toast("⏳ "+st.name+" já está salvando no banco..."); return false; }
-  if(studentSaveState(st)==="salvo"){ toast("✅ "+st.name+" já está salvo no banco."); return true; }
-  const okStudent=await syncStudent(st,{silent:true});
-  if(!okStudent){ render(); toast("⚠️ "+st.name+" NÃO salvou no banco: "+(st.syncError||"Confira a internet e toque em 💾 Salvar de novo.")); return false; }
+  if(st.syncState==="enviando"){ avisar("⏳ "+st.name+" já está salvando no banco..."); return false; }
+  if(studentSaveState(st)==="salvo"){ avisar("✅ "+st.name+" já está salvo no banco."); return true; }
+  const okStudent=await syncStudent(st,{silent:true,render:opts.semRender?false:undefined});
+  if(!okStudent){ renderSave(); avisar("⚠️ "+st.name+" NÃO salvou no banco: "+(st.syncError||"Confira a internet e toque em 💾 Salvar de novo.")); return false; }
   const falhas=[];
   const sucessos=[];
   const registrar=(label,ok,erro,rec)=>{ if(ok){ if(rec) sucessos.push(rec); } else falhas.push({label,erro:erro||""}); };
@@ -2340,10 +2347,10 @@ async function saveStudentToDbInner(st){
     registrar("registro de série",okLog,"série de "+(l.exerciseName||"exercício")+" não sincronizou.",l);
   }
   if(falhas.length){
-    save(); render();
+    save(); renderSave();
     const primeira=falhas[0];
     const outras=falhas.length>1 ? " (+"+(falhas.length-1)+" item(ns) também não salvaram)" : "";
-    toast("⚠️ "+st.name+": treino salvo, mas "+primeira.label+" não salvou"+(primeira.erro?": "+primeira.erro:".")+outras);
+    avisar("⚠️ "+st.name+": treino salvo, mas "+primeira.label+" não salvou"+(primeira.erro?": "+primeira.erro:".")+outras);
     return false;
   }
   /* Reconciliação final: tudo que sincronizou fica marcado como salvo
@@ -2354,20 +2361,20 @@ async function saveStudentToDbInner(st){
   sucessos.forEach(x=>{ x.syncState="ok"; x.syncError=""; if("failed" in x) x.failed=false; });
   st.syncState="ok"; st.syncError=""; st.anamnesisSyncError=""; st.billingSyncError="";
   st.syncedHash=studentFingerprint(st); st.syncedAt=new Date().toISOString();
-  save(); render();
+  save(); renderSave();
   if(studentSaveState(st)!=="salvo"){
     /* Render pode normalizar campo (ex.: cobrança) e mudar o hash:
        refaz uma vez e re-renderiza, sem pedir outro toque. */
-    st.syncedHash=studentFingerprint(st); save(); render();
+    st.syncedHash=studentFingerprint(st); save(); renderSave();
   }
   if(studentSaveState(st)!=="salvo"){
-    toast("⚠️ "+st.name+": treino salvo, mas ainda ficou uma pendência neste aparelho. Toque em 💾 Salvar de novo; se continuar, me avise.");
+    avisar("⚠️ "+st.name+": treino salvo, mas ainda ficou uma pendência neste aparelho. Toque em 💾 Salvar de novo; se continuar, me avise.");
     return false;
   }
   const avisos=(st.syncWarnings&&st.syncWarnings.length)
     ? " ("+[...new Set(st.syncWarnings)].join("; ")+", mas o treino atual salvou.)" : "";
-  if(st.novoCodigoGerado){ toast("✅ "+st.name+" salvo no banco. O código antigo já estava em uso, então gerei um novo ("+st.novoCodigoGerado+") — envie o convite novo para ela."+avisos); delete st.novoCodigoGerado; save(); render(); }
-  else toast("✅ "+st.name+" salvo no banco."+avisos);
+  if(st.novoCodigoGerado){ avisar("✅ "+st.name+" salvo no banco. O código antigo já estava em uso, então gerei um novo ("+st.novoCodigoGerado+") — envie o convite novo para ela."+avisos); delete st.novoCodigoGerado; save(); renderSave(); }
+  else avisar("✅ "+st.name+" salvo no banco."+avisos);
   return true;
 }
 function saveDbButton(s){
@@ -2399,6 +2406,94 @@ async function syncPendingStudents(){
     if(!isUuid(st.remoteId)) await syncStudent(st,{silent:true});
   }
   renderBackground();
+}
+/* ---------- atualizar=25: ao entrar, salvar TODOS os pendentes ----------
+   Pedido do Ruan (22/12): "logo na entrada preciso salvar todos os
+   alunos, faça isso automaticamente" — sem clicar 💾 um por um.
+   Regras que NÃO mudam (atualizar=24): abrir/renderizar aluno, polling
+   e recarregamento continuam sem gravar nem criar pendência fantasma.
+   O lote só dispara na ENTRADA do treinador (login com senha, sessão
+   restaurada ou Face ID), uma única vez por entrada: o pedido é
+   consumido antes de salvar, então nenhum polling/render repete.
+   Se a primeira carga da entrada falhar (internet), o pedido fica
+   aguardando e o lote roda uma única vez na próxima carga que der
+   certo — depois disso, polling nunca mais salva em lote.
+   Aluno já ✅ Salvo sem alteração: zero gravações (nem entra no lote).
+   Salvo anterior preservado: conflito com outro aparelho e ficha
+   vazia sobre cadastro que já tinha treino NÃO são sobrescritos no
+   automático — ficam nomeados no aviso para o Ruan conferir e, se
+   for de propósito, tocar em 💾 Salvar ele mesmo. */
+let salvarTodosNaEntradaPendente=false;
+let salvandoTodosNaEntrada=false;
+function pedirSalvarTodosNaEntrada(){ salvarTodosNaEntradaPendente=true; }
+function alunoVazioNaoSobrescreve(st){
+  if(!String(st.name||"").trim()) return true; // rascunho sem nome nunca grava sozinho
+  if(!isUuid(st.remoteId)) return false; // aluno novo com nome, ainda sem treino: criar o cadastro é o esperado
+  const temExercicio=(st.days||[]).some(d=>(d.exercises||[]).length);
+  const conheciaTreino=((st.knownDayIds||[]).length||(st.knownExIds||[]).length);
+  return !temExercicio && !!conheciaTreino;
+}
+async function salvarTodosPendentesNaEntrada(){
+  if(!sb || !trainerUser || salvandoTodosNaEntrada)
+    return {total:0,salvos:0,falhas:[]};
+  salvandoTodosNaEntrada=true;
+  try{
+    const pendentes=(DB.students||[]).filter(st=>st && !st.demo && !st.deleted &&
+      !st.mergedInto && studentSaveState(st)!=="salvo");
+    if(!pendentes.length) return {total:0,salvos:0,falhas:[]}; // sem pendência: zero gravações, sem aviso
+    toast("💾 Salvando alunos... ("+pendentes.length+(pendentes.length===1?" aluno":" alunos")+")");
+    let salvos=0;
+    const falhas=[], codigosNovos=[];
+    /* Sequencial, um por vez: falha em um aluno não trava os demais e
+       o banco não recebe uma rajada de gravações ao mesmo tempo. Cada
+       um usa o mesmo save idempotente do 💾 (adota registro existente,
+       regenera código/client_id preso, junta duplicado). */
+    for(const st of pendentes){
+      if(st.conflict){
+        falhas.push({nome:st.name,motivo:"alterado em outro aparelho — confira e toque em 💾 Salvar para valer esta versão"});
+        continue;
+      }
+      if(alunoVazioNaoSobrescreve(st)){
+        falhas.push({nome:String(st.name||"").trim()||"Aluno sem nome",
+          motivo:"ficha vazia neste aparelho — não sobrescrevi o que já estava salvo; confira o treino antes de tocar em 💾 Salvar"});
+        continue;
+      }
+      const avisos=[];
+      let ok=false;
+      try{ ok=await saveStudentToDb(st,{coletarAvisos:avisos,semRender:true}); }
+      catch(e){ ok=false; avisos.push("⚠️ "+st.name+" NÃO salvou no banco: "+traduzErroSync(e)); }
+      if(ok){
+        salvos++;
+        avisos.filter(a=>/gerei um novo/.test(a)).forEach(a=>codigosNovos.push(a.replace(/^✅\s*/,"")));
+      }else{
+        let motivo=avisos.length?avisos[avisos.length-1]:(st.syncError||"confira a internet e toque em 💾 Salvar");
+        motivo=String(motivo).replace(/^(?:⚠️|⏳|✅)\s*/,"")
+          .replace(new RegExp("^"+String(st.name||"").replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"( NÃO salvou no banco)?:?\\s*"),"")
+          .trim()||"confira a internet e toque em 💾 Salvar";
+        falhas.push({nome:st.name,motivo});
+      }
+    }
+    save();
+    if(session && session.role==="trainer") renderBackground();
+    const avisoCodigos=codigosNovos.length?" "+codigosNovos.join(" "):"";
+    if(!falhas.length)
+      toast("✅ Todos salvos ("+salvos+(salvos===1?" aluno":" alunos")+")"+avisoCodigos);
+    else
+      toast("⚠️ Salvei "+salvos+" de "+pendentes.length+" alunos. Não salvou: "+
+        falhas.map(f=>f.nome+" ("+f.motivo+")").join("; ")+avisoCodigos);
+    return {total:pendentes.length,salvos,falhas};
+  }finally{ salvandoTodosNaEntrada=false; }
+}
+/* Chamado só depois de uma carga do banco que deu certo e já juntou
+   pendências locais com o salvo anterior: na entrada roda o lote;
+   fora dela (polling/recarregar) vale o comportamento antigo. */
+async function talvezSalvarTodosNaEntrada(){
+  if(salvarTodosNaEntradaPendente && sb && trainerUser){
+    salvarTodosNaEntradaPendente=false; // consome antes: uma vez por entrada
+    await salvarTodosPendentesNaEntrada();
+  }else{
+    await syncPendingStudents();
+  }
 }
 async function fetchAllPaged(makeQuery){
   const out=[]; let from=0;
@@ -2446,7 +2541,7 @@ async function loadRemoteStudentsInner(){
     DB.students=DB.students.filter(x=>!isUuid(x.remoteId)); // excluído no banco some daqui também
     if(!DB.students.some(x=>x.id===currentStudentId)) currentStudentId=DB.students[0]?DB.students[0].id:null;
     save(); renderBackground();
-    await syncPendingStudents(); await retryPendingComments(); await retryPendingLogs(); return; }
+    await talvezSalvarTodosNaEntrada(); await retryPendingComments(); await retryPendingLogs(); return; }
   const ids = students.map(x=>x.id);
   const _res = await Promise.all([
     fetchAllPaged(()=>sb.from("workout_days").select("*").in("student_id", ids).order("position")),
@@ -2480,9 +2575,19 @@ async function loadRemoteStudentsInner(){
     const prev = prevByRemote[rs.id] || prevByCode[rs.access_code];
     const localId = prev ? prev.id : uid(); localIdByRemote[rs.id]=localId;
     if(prev && studentSaveState(prev)!=="salvo"){ prev.remoteId=rs.id;
+      /* Ficha pendente conhece o treino que já existe no banco: é isso
+         que impede o lote da entrada de sobrescrever o salvo anterior
+         com uma ficha vazia (alunoVazioNaoSobrescreve). */
+      const remoteDayIds=(days||[]).filter(d=>d.student_id===rs.id).map(d=>d.id);
+      prev.knownDayIds=[...new Set([...(prev.knownDayIds||[]).filter(isUuid),...remoteDayIds])];
+      prev.knownExIds=[...new Set([...(prev.knownExIds||[]).filter(isUuid),
+        ...(exercises||[]).filter(e=>remoteDayIds.includes(e.day_id)).map(e=>e.id)])];
       if(rs.updated_at && prev.syncedAt && rs.updated_at>prev.syncedAt && !prev.conflictWarned){
         prev.conflict=true; prev.conflictWarned=true;
-        setTimeout(()=>toast("⚠️ "+prev.name+" foi alterado em outro aparelho e há pendência aqui. Confira e toque em 💾 Salvar para valer esta versão."),50);
+        /* Na entrada, o resumo do lote já nomeia o conflito: este toast
+           atrasado só apagaria o "Salvei X de Y" da tela. */
+        if(!salvarTodosNaEntradaPendente)
+          setTimeout(()=>toast("⚠️ "+prev.name+" foi alterado em outro aparelho e há pendência aqui. Confira e toque em 💾 Salvar para valer esta versão."),50);
       }
       return prev; }
     /* Resíduo lembrado neste aparelho não volta ao treino ao
@@ -2553,7 +2658,7 @@ async function loadRemoteStudentsInner(){
   save();
   await refreshPosturalAll(ids, localIdByRemote);
   await loadVideoLibrary();
-  await syncPendingStudents();
+  await talvezSalvarTodosNaEntrada();
   await retryPendingComments();
   await retryPendingAcomp();
   await retryPendingLogs();
@@ -3495,9 +3600,10 @@ async function entrarTreinador(user){
     const divs=DB.divisions; DB=normalizeDb({divisions:divs,students:[],settings:{ownerId:user.id}}); save();
   }
   DB.settings.ownerId=user.id; DB.students=DB.students.filter(x=>!x.demo); save();
+  pedirSalvarTodosNaEntrada(); // atualizar=25: lote uma vez nesta entrada
   try{ await comTimeout(loadRemoteStudents(),20000); }
   catch(e){ console.warn("loadRemoteStudents (treinador)",e); }
-  if(session && session.role!=="trainer"){ trainerUser=null; return; }
+  if(session && session.role!=="trainer"){ trainerUser=null; salvarTodosNaEntradaPendente=false; return; }
   if(!session && !explicitInviteBoot) enter({role:"trainer"});
 }
 
@@ -3552,11 +3658,12 @@ $("#trainerLoginBtn").onclick = async () => {
       const divs=DB.divisions; DB=normalizeDb({divisions:divs,students:[],settings:{ownerId:trainerUser.id}}); save();
     }
     DB.settings.ownerId=trainerUser.id; DB.students=DB.students.filter(x=>!x.demo); save();
+    pedirSalvarTodosNaEntrada(); // atualizar=25: lote uma vez nesta entrada
     showLoginMsg("Login feito! Carregando alunos...", "ok");
     let loadOk=true;
     try{ await comTimeout(loadRemoteStudents(), 20000); }
     catch(e){ loadOk=false; console.warn("loadRemoteStudents", e); }
-    if(!loadOk) toast("⚠️ Entrei, mas não confirmei os alunos do banco. Confira a internet antes de editar/salvar.");
+    if(!loadOk && !salvandoTodosNaEntrada) toast("⚠️ Entrei, mas não confirmei os alunos do banco. Confira a internet antes de editar/salvar.");
     faceUnlocked=true;
     enter({role:"trainer"});
     oferecerFaceId();
@@ -3770,6 +3877,7 @@ updateFaceIdButton();
 const notifBtnEl=$("#notifBtn"); if(notifBtnEl) notifBtnEl.onclick=()=>toggleNotifPanel();
 $("#logoutBtn").onclick = async () => {
   authAttempt++;
+  salvarTodosNaEntradaPendente=false;
   session=null; trainerUser=null; clearInterval(notifPollTimer); notifBaselineDone=false;
   execState=null; execCommentPrefill=""; formDirty=false; backgroundRenderPending=false;
   try{ closeTimer(); }catch(e){}
@@ -4713,8 +4821,11 @@ async function syncPosturalPhoto(st,photo,opts){
 }
 async function syncPosturalComment(st,comment,opts){
   opts=opts||{};
-  /* Laudo técnico: só o treinador escreve. Aluna nunca grava laudo. */
-  if(!isTrainer()) return false;
+  /* Laudo técnico: só o treinador escreve. Aluna nunca grava laudo.
+     No lote da entrada o treinador já está logado mas a sessão ainda
+     não abriu (enter vem depois da carga): trainerUser basta. */
+  if(session && session.role!=="trainer") return false;
+  if(HAS_REMOTE && !trainerUser) return false;
   if(!HAS_REMOTE){ comment.syncState="ok"; comment.syncError=""; save(); return true; }
   try{
     if(!isUuid(st.remoteId)) throw new Error("Aluno ainda não salvo no banco.");
