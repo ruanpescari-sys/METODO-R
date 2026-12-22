@@ -494,6 +494,16 @@ body.pdf-open{overflow:hidden}
 .mais-item small{color:var(--muted)}
 .mais-back{margin:0 0 10px}
 
+/* Conversor de PDF: prévia editável */
+.pdf-day{border:1px solid var(--line);border-radius:14px;padding:12px;margin:12px 0;background:#0f2138}
+.pdf-day-head input{flex:1;font-weight:800}
+.pdf-ex{border-top:1px solid var(--line);padding:10px 0}
+.pdf-ex .row input{flex:1}
+.pdf-ex-meta{display:grid;grid-template-columns:1fr 76px 96px;gap:8px;align-items:end;margin-top:2px}
+.pdf-ex-meta label{font-size:.82rem;color:var(--muted)}
+.pdf-check{display:flex;gap:10px;align-items:flex-start;margin:14px 0}
+.pdf-check input{width:auto;margin-top:3px;transform:scale(1.25)}
+
 .exec-finish-wrap{display:flex;flex-direction:column;gap:8px;flex:1}.exec-finish-wrap input{width:100%}
 
 /* Avaliação postural: 4 fotos, linhas amarelas arrastáveis, laudo */
@@ -901,9 +911,61 @@ const BASE = {
   abs:[ex("Prancha","Abdômen",3,"tempo",60,"Séries fixas","",45)]
 };
 const cloneEx = arr => arr.map(e => ({...e, id:uid()}));
+/* Full Body Misto 4x (Ana Paula): modelo pronto para aplicar em
+   Mais → Modelos de divisão → Aplicar, ou ao criar aluna nova.
+   Id fixo: se o Ruan renomear o modelo, ele não renasce duplicado. */
+function fullBodyMisto4xTemplate(){
+  const dia=(name,exs)=>({id:uid(),name,exercises:exs});
+  return {id:"full-body-misto-4x", name:"Full Body Misto 4x", days:[
+    dia("T1 — Hack + Puxada",[
+      ex("Agachamento hack","Quadríceps",4,"8-12",120),
+      ex("Puxada ampla","Costas",4,"8-12",90),
+      ex("Stiff","Posterior",3,"8-12",90),
+      ex("Remada triângulo","Costas",3,"8-12",90),
+      ex("Cadeira abdutora","Glúteo",4,"8-12",60),
+      ex("Rosca bíceps","Bíceps",3,"8-12",60),
+      ex("Cadeira flexora","Posterior",4,"10",75)]),
+    dia("T2 — Búlgaro + Desenvolvimento",[
+      ex("Agachamento búlgaro","Quadríceps",4,"8-12",120),
+      ex("Desenvolvimento máquina","Ombros",4,"8-12",90),
+      ex("Terra sumô","Glúteo",3,"8-12",90),
+      ex("Puxada ampla","Costas",4,"8-12",90),
+      ex("Elevação pélvica","Glúteo",4,"8-12",90),
+      ex("Rosca tríceps","Tríceps",3,"8-12",60),
+      ex("Cadeira flexora","Posterior",4,"10",75)]),
+    dia("T3 — Leg Press + Remada aberta",[
+      ex("Leg press","Quadríceps",4,"8-12",120),
+      ex("Remada aberta (remador)","Costas",3,"8-12",90),
+      ex("Stiff","Posterior",3,"8-12",90),
+      ex("Desenvolvimento máquina","Ombros",4,"8-12",90),
+      ex("Cadeira abdutora","Glúteo",4,"8-12",60),
+      ex("Rosca bíceps","Bíceps",3,"8-12",60),
+      ex("Agachamento búlgaro","Quadríceps",4,"8-12",90)]),
+    dia("T4 — Elevação Pélvica + Remada triângulo",[
+      ex("Elevação pélvica","Glúteo",4,"8-12",120),
+      ex("Remada triângulo","Costas",3,"8-12",90),
+      ex("Terra sumô","Glúteo",3,"8-12",90),
+      ex("Remada aberta (remador)","Costas",3,"8-12",90),
+      ex("Agachamento hack","Quadríceps",4,"8-12",90),
+      ex("Rosca tríceps","Tríceps",3,"8-12",60),
+      ex("Leg press","Quadríceps",4,"8-12",90)])
+  ]};
+}
+/* Garante o modelo numa lista de divisões que já existe (aparelho ou
+   banco), sem duplicar e sem tocar em aluno nenhum. Devolve true se
+   acrescentou. Aplicar o modelo numa aluna só troca dias/semana/
+   nome da divisão (bindDivisoes): registros, anamnese e cobrança
+   ficam como estão. */
+function ensureFullBodyMisto4x(divisions){
+  if(!Array.isArray(divisions)) return false;
+  if(divisions.some(d=>d&&(d.id==="full-body-misto-4x"||normExName(d.name)==="full body misto 4x"))) return false;
+  divisions.push(fullBodyMisto4xTemplate());
+  return true;
+}
 function divisionTemplates(){
   const d = (name, days) => ({id:uid(), name, days:days.map(([n,exs])=>({id:uid(),name:n,exercises:cloneEx(exs)}))});
   return [
+    fullBodyMisto4xTemplate(),
     d("Full Body 3x",[["Full Body A",[...BASE.quad.slice(0,2),...BASE.chest.slice(1),...BASE.back.slice(0,1),...BASE.arms]],["Full Body B",[...BASE.glute.slice(0,2),...BASE.back.slice(1,2),...BASE.sh,...BASE.abs]],["Full Body C",[...BASE.post.slice(1),...BASE.quad.slice(2),...BASE.chest.slice(0,1),...BASE.calf]]]),
     d("AB",[["A — Superior",[...BASE.back.slice(0,2),...BASE.chest,...BASE.sh.slice(1),...BASE.arms]],["B — Inferior",[...BASE.quad,...BASE.glute.slice(0,1),...BASE.post.slice(2),...BASE.calf]]]),
     d("AB 2x",[["A — Superior",[...BASE.back.slice(0,2),...BASE.chest,...BASE.sh,...BASE.arms]],["B — Inferior",[...BASE.quad,...BASE.post.slice(1),...BASE.glute.slice(0,1),...BASE.calf,...BASE.abs]]]),
@@ -994,7 +1056,7 @@ initSupabase();
 
 function seed(){
   const divs = divisionTemplates();
-  const student = makeStudent("Aluna exemplo", divs[8]); student.demo=true;
+  const student = makeStudent("Aluna exemplo", divs[9]); student.demo=true;
   return {divisions:divs, students:[student], logs:[], checkins:[], photos:[], posturalPhotos:[], posturalComments:[], habits:[], comments:[], sessions:[], messages:[], assessments:[], videoLibrary:[], extraSets:{}, settings:{whatsappGroupUrl:"",whatsappGroupDisabled:false}};
 }
 function makeStudent(name, division){
@@ -1104,6 +1166,7 @@ function normalizeDb(db){
   db=db&&typeof db==="object"?db:{};
   ["students","logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","videoLibrary"].forEach(k=>{ if(!Array.isArray(db[k])) db[k]=[]; });
   if(!Array.isArray(db.divisions)||!db.divisions.length) db.divisions=divisionTemplates();
+  ensureFullBodyMisto4x(db.divisions);
   db.divisions.forEach(dv=>(dv.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
     e.sets=Math.round(clampNum(e.sets,1,20,3)); e.rest=Math.round(clampNum(e.rest,0,600,90));
     e.duration=Math.round(clampNum(e.duration,0,14400,0)); e.video=safeHttpUrl(e.video); })));
@@ -1864,6 +1927,7 @@ async function loadRemoteStudentsInner(){
         else if(trainerRow.whatsapp_group_url){ DB.settings.whatsappGroupUrl=trainerRow.whatsapp_group_url; DB.settings.whatsappGroupDisabled=false; }
       }
       if(Array.isArray(trainerRow.division_templates) && trainerRow.division_templates.length && !DB.settings.divisionsDirty) DB.divisions=trainerRow.division_templates;
+      if(ensureFullBodyMisto4x(DB.divisions)) DB.settings.divisionsDirty=true;
     }
   }catch(e){ console.warn("whatsappGroup load",e); }
   /* Pendência local de divisão/grupo reenvia ao carregar, em vez de
@@ -4446,7 +4510,7 @@ function normalizeTab(){
     if(currentTab==="painel") currentTab="alunos";
   }else if(session){
     if(currentTab==="avaliacao") currentTab="progresso";
-    else if(["painel","alunos","divisoes","biblioteca","mais"].includes(currentTab)) currentTab="treino";
+    else if(["painel","alunos","divisoes","biblioteca","mais","importar"].includes(currentTab)) currentTab="treino";
   }
 }
 function unreadChatCount(){
@@ -4492,7 +4556,7 @@ function render(){
   normalizeTab();
   const tabs = isTrainer()?TABS_TRAINER:TABS_STUDENT;
   const unread=unreadChatCount();
-  const tabAtiva=id=>currentTab===id || (id==="mais" && ["divisoes","biblioteca"].includes(currentTab));
+  const tabAtiva=id=>currentTab===id || (id==="mais" && ["divisoes","biblioteca","importar"].includes(currentTab));
   $("#tabs").innerHTML = tabs.map(([id,label])=>`<button class="btn ${tabAtiva(id)?"active":""}" data-tab="${id}" aria-current="${tabAtiva(id)}">${label}${id==="chat"&&unread?` <span class="chat-badge">${unread}</span>`:""}</button>`).join("");
   document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{currentTab=b.dataset.tab;render();});
   renderDue(); renderNotifBadge();
@@ -4501,6 +4565,7 @@ function render(){
   else if(currentTab==="mais") el.innerHTML=viewMais(), bindMais();
   else if(currentTab==="divisoes") el.innerHTML=viewDivisoes(), bindDivisoes();
   else if(currentTab==="biblioteca") el.innerHTML=viewBiblioteca(), bindBiblioteca();
+  else if(currentTab==="importar") el.innerHTML=viewImportarPdf(), bindImportarPdf();
   else if(currentTab==="treino") el.innerHTML=viewTreino(), bindTreino();
   else if(currentTab==="chat") el.innerHTML=viewChat(), bindChat();
   else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); const pst=student(); if(pst && !isTrainer()) bindAvaliacao({skipRefresh:true}); drawCharts(); }
@@ -4670,6 +4735,7 @@ function viewMais(){
   return `<div class="card"><h2>Mais</h2>
   <div class="mais-menu">
     <button class="btn mais-item" data-mais-goto="divisoes"><span aria-hidden="true">📋</span><span><strong>Modelos de divisão</strong><small>${st?`Aplicar ou trocar a divisão de ${esc(st.name)}`:"Escolher a divisão pronta do aluno"}</small></span><span aria-hidden="true">›</span></button>
+    <button class="btn mais-item" data-mais-goto="importar"><span aria-hidden="true">📄</span><span><strong>Importar treino de PDF</strong><small>Enviar o PDF ou colar o texto e aplicar na aluna</small></span><span aria-hidden="true">›</span></button>
     <button class="btn mais-item" data-mais-goto="biblioteca"><span aria-hidden="true">📚</span><span><strong>Biblioteca de vídeos</strong><small>Vídeos de execução e upload da galeria</small></span><span aria-hidden="true">›</span></button>
   </div></div>
   ${faceIdSettingsHtml()}
@@ -4721,9 +4787,324 @@ async function syncDivisionTemplates(){
     DB.settings=DB.settings||{}; DB.settings.divisionsDirty=false; save(); return true;
   }catch(e){ console.warn("division_templates",e); return false; }
 }
+/* ---------- Conversor de PDF para treino ----------
+   Treinador envia o PDF (ou cola o texto dele), o app reconhece
+   treinos/exercícios/séries×reps, mostra prévia editável e aplica
+   na aluna escolhida. O treino importado nasce com a MESMA
+   estrutura de qualquer treino montado no app (ex() + ids novos),
+   então depois edita normal: exercício, séries, ordem, ⋮, vídeo.
+   Limite honesto: a leitura do PDF usa o texto que já vem dentro
+   do arquivo (PDF.js via internet, na hora). PDF de foto/escaneado
+   não tem texto dentro — aí o caminho é colar o texto do PDF. */
+let pdfImport={text:"",fileName:"",divisionName:"",days:null,status:"",erro:"",salvarModelo:false};
+function grupoDoTexto(t){
+  const n=normExName(t);
+  if(/quadriceps/.test(n)) return "Quadríceps";
+  if(/gluteo/.test(n)) return "Glúteo";
+  if(/posterior|isquiotibiais/.test(n)) return "Posterior";
+  if(/costas|dorsal/.test(n)) return "Costas";
+  if(/peitoral|peito/.test(n)) return "Peitoral";
+  if(/ombro|deltoide/.test(n)) return "Ombros";
+  if(/biceps/.test(n)) return "Bíceps";
+  if(/triceps/.test(n)) return "Tríceps";
+  if(/panturrilha|gastrocnemio|soleo/.test(n)) return "Panturrilha";
+  if(/abdomen|core/.test(n)) return "Abdômen";
+  if(/aerobico|cardio/.test(n)) return "Aeróbico";
+  return "";
+}
+function grupoDoExercicio(nome){
+  const n=normExName(nome);
+  if(/rosca triceps|triceps/.test(n)) return "Tríceps";
+  if(/remada alta|desenvolvimento|elevacao lateral|elevacao frontal|crucifixo inverso|face pull/.test(n)) return "Ombros";
+  if(/elevacao pelvica|hip thrust|abdutora|abducao|coice|terra sumo|agachamento sumo/.test(n)) return "Glúteo";
+  if(/stiff|flexora|nordic|good morning|levantamento terra|terra com|terra$/.test(n)) return "Posterior";
+  if(/puxada|remada|pulldown|barra fixa|pull up/.test(n)) return "Costas";
+  if(/supino|voador|peck deck|crucifixo|flexao de braco/.test(n)) return "Peitoral";
+  if(/hack|leg press|agachamento|extensora|afundo|passada|bulgaro|sissy/.test(n)) return "Quadríceps";
+  if(/rosca/.test(n)) return "Bíceps";
+  if(/panturrilha/.test(n)) return "Panturrilha";
+  if(/prancha|abdominal/.test(n)) return "Abdômen";
+  if(/esteira|caminhada|bicicleta|eliptico|transport|escada|air bike|remo ergometro|pular corda/.test(n)) return "Aeróbico";
+  return "Outro";
+}
+function descansoPadrao(grupo){ return (grupo==="Bíceps"||grupo==="Tríceps"||grupo==="Glúteo")?60:(grupo==="Posterior"?75:90); }
+function limparNomeExercicio(s){
+  return String(s||"").replace(/^\s*\d+\s*[.)]\s*/,"").replace(/^\s*[-•*]\s*/,"")
+    .replace(/[\s\-–—:·.]+$/,"").replace(/\s+/g," ").trim().slice(0,120);
+}
+/* Reconhece o texto de um treino (do PDF ou colado). Entende o
+   formato dos PDFs do Método R ("Treino 1 — Cabeça: Hack + Puxada",
+   "1. Exercício 4 x 8-12" + linha "Inferior · Quadríceps") e os
+   formatos comuns: "T1", "Dia A", "A — Peito", "4x8-12", "4 x 10",
+   "4 séries de 12", "3x20min", exercício numerado sem séries. */
+function parseTreinoTexto(texto){
+  const linhas=String(texto||"").split(/\r?\n/).map(l=>l.replace(/\s+/g," ").trim()).filter(Boolean);
+  const days=[]; let atual=null, parar=false, titulo="";
+  const novoDia=nome=>{ atual={name:nome.slice(0,80),exercises:[]}; days.push(atual); parar=false; return atual; };
+  const garanteDia=()=>atual||novoDia("Treino "+(days.length+1));
+  for(const l of linhas){
+    const n=normExName(l);
+    if(/cref/.test(n)||n==="continuacao"||/^\d{1,3}$/.test(l)||/^metodo r\b/.test(n)) continue;
+    /* Cabeçalho de treino */
+    let m=l.match(/^(?:treino|dia)\s*([0-9]{1,2}|[a-e])\b\s*[-—–:.]?\s*(.*)$/i)
+        ||l.match(/^t\s*([0-9]{1,2})\b\s*[-—–:.]?\s*(.*)$/i);
+    if(m){
+      let resto=(m[2]||"").replace(/^cabe[çc]a\s*:\s*/i,"").trim();
+      const rotulo=/^\d+$/.test(m[1])?"T"+m[1]:"Treino "+m[1].toUpperCase();
+      novoDia(resto?rotulo+" — "+resto:rotulo);
+      continue;
+    }
+    m=l.match(/^([a-e])\s*[-—–]\s+(.{2,60})$/i);
+    if(m && !/\d\s*[x×]\s*\d/.test(l)){ novoDia(m[1].toUpperCase()+" — "+m[2].trim()); continue; }
+    if(/^(push|pull|legs|upper|lower|full body [a-e]?|superior|inferior)$/i.test(l)){ novoDia(l); continue; }
+    if(/^(volume semanal|observa|notas?\b|anota)/.test(n)){ parar=true; continue; }
+    if(parar) continue;
+    if(!atual){
+      if(!titulo && l.length<=80 && !/\d\s*[x×]\s*\d/.test(l) && !/[.:;]$/.test(l)) titulo=l;
+      if(!/\d\s*[x×]\s*\d/.test(l) && !/^\d+\s*[.)]/.test(l)) continue;
+    }
+    /* Linha de grupamento ("Inferior · Quadríceps") vale para o
+       exercício de cima e não vira exercício. */
+    const grupoLinha=grupoDoTexto(l);
+    if(grupoLinha && l.includes("·") && !/\d\s*[x×]\s*\d/.test(l)){
+      const ult=atual&&atual.exercises[atual.exercises.length-1];
+      if(ult) ult.group=grupoLinha;
+      continue;
+    }
+    if(/series?\s*\/\s*semana|series por semana/.test(n)) continue;
+    /* Séries × reps (ou × tempo) */
+    let sets=null,reps="",duration=0,idx=-1;
+    let mm=l.match(/(\d{1,2})\s*[x×]\s*(\d{1,3})\s*(min|segundos?|seg|s)\b/i);
+    if(mm){ sets=+mm[1]; duration=/^min/i.test(mm[3])?(+mm[2])*60:+mm[2]; reps=(+mm[2])+" "+(/^min/i.test(mm[3])?"min":"seg"); idx=mm.index; }
+    if(!mm){
+      mm=l.match(/(\d{1,2})\s*[x×]\s*(\d{1,3}(?:\s*(?:[-–]|a)\s*\d{1,3})?)/);
+      if(mm){ sets=+mm[1]; reps=mm[2].replace(/\s+/g,"").replace(/a(?=\d)/,"-"); idx=mm.index;
+        if(/cada\s+(perna|lado)/i.test(l.slice(mm.index))) reps+=" cada perna"; }
+    }
+    if(!mm){
+      mm=l.match(/(\d{1,2})\s*s[ée]ries?\s*(?:de|·|:)?\s*(\d{1,3}(?:\s*(?:[-–]|a)\s*\d{1,3})?)?\s*(?:reps|repeti[çc][õo]es)?/i);
+      if(mm){ sets=+mm[1]; reps=(mm[2]||"8-12").replace(/\s+/g,""); idx=mm.index; }
+    }
+    if(!mm){
+      mm=l.match(/(\d{1,3})\s*min\b/i);
+      if(mm && limparNomeExercicio(l.slice(0,mm.index)).length>=3){ sets=1; duration=(+mm[1])*60; reps=(+mm[1])+" min"; idx=mm.index; }
+    }
+    const descansoM=l.match(/descanso\s*(?:de\s*)?(\d{2,3})\s*s/i);
+    if(mm){
+      const nome=limparNomeExercicio(l.slice(0,idx));
+      if(nome.length<2){
+        /* Linha só com as séries: completa o exercício de cima. */
+        const ult=atual&&atual.exercises[atual.exercises.length-1];
+        if(ult){ ult.sets=Math.round(clampNum(sets,1,20,3)); ult.reps=reps; ult.duration=duration; }
+        continue;
+      }
+      if(grupoDoTexto(nome)===nome||/^(inferior|superior)$/i.test(nome)) continue;
+      const grupo=grupoDoExercicio(nome);
+      garanteDia().exercises.push({name:nome,group:grupo,sets:Math.round(clampNum(sets,1,20,3)),
+        reps:reps||"8-12",rest:descansoM?Math.round(clampNum(+descansoM[1],0,600,90)):descansoPadrao(grupo),duration});
+      continue;
+    }
+    /* Exercício numerado/com marcador, sem séries na linha:
+       entra com 3x8-12 para ajustar na prévia. */
+    m=l.match(/^\d+\s*[.)]\s+(.+)$/)||l.match(/^[-•]\s+(.+)$/);
+    if(m){
+      const nome=limparNomeExercicio(m[1]);
+      if(nome.length>=3 && !grupoDoTexto(nome)){
+        const grupo=grupoDoExercicio(nome);
+        garanteDia().exercises.push({name:nome,group:grupo,sets:3,reps:"8-12",rest:descansoPadrao(grupo),duration:0});
+      }
+    }
+  }
+  const uteis=days.filter(d=>d.exercises.length);
+  return {divisionName:(titulo||"Treino importado").slice(0,80),days:uteis};
+}
+/* Junta os pedaços de texto de uma página do PDF em linhas, pela
+   altura de cada pedaço (nome e "4 x 8-12" costumam vir separados,
+   na mesma linha). */
+function agruparItensPdf(items){
+  const pecas=(items||[]).filter(i=>i&&String(i.str||"").trim())
+    .map(i=>({s:String(i.str).trim(),x:(i.transform&&i.transform[4])||0,y:(i.transform&&i.transform[5])||0}))
+    .sort((a,b)=>(b.y-a.y)||(a.x-b.x));
+  const linhas=[];
+  for(const p of pecas){
+    const ult=linhas[linhas.length-1];
+    if(ult && Math.abs(ult.y-p.y)<=2.5) ult.partes.push(p);
+    else linhas.push({y:p.y,partes:[p]});
+  }
+  return linhas.map(l=>l.partes.sort((a,b)=>a.x-b.x).map(p=>p.s).join(" ").replace(/\s+([.,;:])/g,"$1")).join("\n");
+}
+function carregarPdfJs(){
+  if(window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return new Promise((resolve,reject)=>{
+    const s=document.createElement("script");
+    s.src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    const timer=setTimeout(()=>reject(new Error("demorou")),20000);
+    s.onload=()=>{ clearTimeout(timer);
+      if(window.pdfjsLib){ window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; resolve(window.pdfjsLib); }
+      else reject(new Error("sem leitor")); };
+    s.onerror=()=>{ clearTimeout(timer); reject(new Error("sem internet")); };
+    document.head.appendChild(s);
+  });
+}
+async function extrairTextoPdf(file){
+  const pdfjs=await carregarPdfJs();
+  const dados=await file.arrayBuffer();
+  const pdf=await pdfjs.getDocument({data:dados}).promise;
+  const paginas=[];
+  for(let i=1;i<=pdf.numPages;i++){
+    const pagina=await pdf.getPage(i);
+    const conteudo=await pagina.getTextContent();
+    paginas.push(agruparItensPdf(conteudo.items));
+  }
+  return paginas.join("\n");
+}
+function reconhecerPdfImport(){
+  const r=parseTreinoTexto(pdfImport.text);
+  if(!r.days.length){
+    pdfImport.days=null;
+    pdfImport.erro="Não reconheci nenhum treino nesse texto. Confira se o texto tem os exercícios com séries (ex.: “Hack 4x8-12”) — ou monte a prévia na mão com “➕ Montar na mão”.";
+    return false;
+  }
+  pdfImport.days=r.days; pdfImport.divisionName=r.divisionName; pdfImport.erro="";
+  const total=r.days.reduce((s,d)=>s+d.exercises.length,0);
+  pdfImport.status="Reconheci "+r.days.length+" treino"+(r.days.length>1?"s":"")+" e "+total+" exercícios. Confira e ajuste na prévia antes de aplicar.";
+  return true;
+}
+function pdfImportPreviewHtml(st){
+  if(!pdfImport.days) return "";
+  return `<div class="card" id="pdfPreview"><h2>Prévia — confira e ajuste</h2>
+  <label>Nome da divisão<input id="pdfDivisionName" value="${esc(pdfImport.divisionName)}"></label>
+  ${pdfImport.days.map((d,di)=>`<div class="pdf-day">
+    <div class="row pdf-day-head"><input data-pdf-dia="${di}" value="${esc(d.name)}" aria-label="Nome do treino">
+    <button class="btn small danger" data-pdf-del-dia="${di}" aria-label="Remover este treino">🗑️</button></div>
+    ${d.exercises.map((e,ei)=>`<div class="pdf-ex">
+      <div class="row"><input data-pdf-ex="${di}:${ei}:name" value="${esc(e.name)}" aria-label="Exercício">
+      <button class="btn small danger" data-pdf-del-ex="${di}:${ei}" aria-label="Remover ${esc(e.name)}">🗑️</button></div>
+      <div class="pdf-ex-meta">
+        <select data-pdf-ex="${di}:${ei}:group" aria-label="Grupamento">${GROUPS.map(g=>`<option value="${esc(g)}" ${e.group===g?"selected":""}>${esc(g)}</option>`).join("")}</select>
+        <label>Séries<input type="number" min="1" max="20" inputmode="numeric" data-pdf-ex="${di}:${ei}:sets" value="${esc(e.sets)}"></label>
+        <label>Reps<input data-pdf-ex="${di}:${ei}:reps" value="${esc(e.reps)}"></label>
+      </div></div>`).join("")}
+    <button class="btn small" data-pdf-add-ex="${di}">➕ Adicionar exercício</button>
+  </div>`).join("")}
+  <div class="row"><button class="btn" id="pdfAddDia">➕ Adicionar treino</button></div>
+  <label class="pdf-check"><input type="checkbox" id="pdfSalvarModelo" ${pdfImport.salvarModelo?"checked":""}> Salvar também como modelo de divisão (para aplicar em outras alunas)</label>
+  <button class="btn primary big-action" id="pdfAplicar">✅ Aplicar em ${esc(st?st.name:"aluna")}</button>
+  <p class="muted">Aplicar troca só o treino${st?" de "+esc(st.name):""}. Registros de carga, anamnese e cobrança ficam como estão. Depois de aplicar, o treino edita igual a qualquer outro: exercício, séries, ordem, ⋮ e vídeo.</p>
+  </div>`;
+}
+function viewImportarPdf(){
+  if(!isTrainer()) return `<div class="card"><p class="muted">Importar treino é só para o treinador.</p></div>`;
+  const st=student();
+  return maisBackHtml()+studentPicker()+`<div class="card"><h2>📄 Importar treino de PDF</h2>
+  <p class="muted">Envie o PDF do treino ou cole o texto dele. O app reconhece os treinos, exercícios e séries × reps, mostra uma prévia editável e aplica na aluna escolhida${st?` (agora: <strong>${esc(st.name)}</strong>)`:""}.</p>
+  <p class="muted">Limite: o app lê o texto que já vem dentro do PDF. PDF de foto ou escaneado não tem texto dentro — nesse caso, cole o texto do treino na caixa abaixo.</p>
+  ${st?"":`<p class="msg err">Adicione uma aluna primeiro para aplicar o treino.</p>`}
+  <label>Arquivo PDF<input type="file" id="pdfFile" accept="application/pdf,.pdf"></label>
+  ${pdfImport.fileName?`<p class="muted">Arquivo: ${esc(pdfImport.fileName)}</p>`:""}
+  <label>Ou cole o texto do PDF<textarea id="pdfTexto" rows="8" placeholder="Treino 1 — Hack + Puxada&#10;1. Agachamento hack 4 x 8-12&#10;2. Puxada ampla 4 x 8-12">${esc(pdfImport.text)}</textarea></label>
+  ${pdfImport.erro?`<p class="msg err">${esc(pdfImport.erro)}</p>`:""}
+  ${pdfImport.status?`<p class="msg ok">${esc(pdfImport.status)}</p>`:""}
+  <div class="row">
+    <button class="btn primary" id="pdfReconhecer">🔎 Reconhecer treino</button>
+    <button class="btn" id="pdfMontar">➕ Montar na mão</button>
+    <button class="btn" id="pdfLimpar">Limpar</button>
+  </div></div>`+pdfImportPreviewHtml(st);
+}
+function bindImportarPdf(){
+  bindMaisBack(); bindStudentPicker();
+  const texto=$("#pdfTexto");
+  if(texto) texto.oninput=()=>{ pdfImport.text=texto.value; };
+  const file=$("#pdfFile");
+  if(file) file.onchange=async()=>{
+    const f=file.files&&file.files[0]; if(!f) return;
+    pdfImport.fileName=f.name; pdfImport.erro=""; pdfImport.status="Lendo o PDF…"; render();
+    try{
+      const extraido=await extrairTextoPdf(f);
+      if(!extraido.trim()) throw new Error("sem texto");
+      pdfImport.text=extraido;
+      if(!reconhecerPdfImport()) pdfImport.status="";
+    }catch(e){
+      pdfImport.status="";
+      pdfImport.erro=(e&&e.message==="sem texto")
+        ? "Esse PDF não tem texto dentro (parece foto/escaneado), então não deu para ler sozinho. Cole o texto do treino na caixa abaixo que eu reconheço do mesmo jeito."
+        : "Não consegui ler esse PDF aqui (pode ser falta de internet para carregar o leitor). Cole o texto do PDF na caixa abaixo que eu reconheço do mesmo jeito.";
+    }
+    render();
+    const prev=$("#pdfPreview"); if(prev) prev.scrollIntoView({behavior:"smooth"});
+  };
+  const rec=$("#pdfReconhecer");
+  if(rec) rec.onclick=()=>{ if(texto) pdfImport.text=texto.value; pdfImport.status="";
+    if(!pdfImport.text.trim()){ pdfImport.erro="Envie o PDF ou cole o texto do treino primeiro."; }
+    else reconhecerPdfImport();
+    render(); const prev=$("#pdfPreview"); if(prev) prev.scrollIntoView({behavior:"smooth"}); };
+  const limpar=$("#pdfLimpar");
+  if(limpar) limpar.onclick=()=>{ pdfImport={text:"",fileName:"",divisionName:"",days:null,status:"",erro:"",salvarModelo:false}; render(); };
+  const divNome=$("#pdfDivisionName");
+  if(divNome) divNome.oninput=()=>{ pdfImport.divisionName=divNome.value; };
+  document.querySelectorAll("[data-pdf-dia]").forEach(inp=>inp.oninput=()=>{
+    const d=pdfImport.days[+inp.dataset.pdfDia]; if(d) d.name=inp.value; });
+  document.querySelectorAll("[data-pdf-ex]").forEach(inp=>{
+    const [di,ei,campo]=inp.dataset.pdfEx.split(":");
+    const upd=()=>{ const e=pdfImport.days[+di]&&pdfImport.days[+di].exercises[+ei]; if(!e) return;
+      e[campo]=campo==="sets"?Math.round(clampNum(inp.value,1,20,3)):inp.value; };
+    inp.oninput=upd; inp.onchange=upd;
+  });
+  document.querySelectorAll("[data-pdf-del-ex]").forEach(b=>b.onclick=()=>{
+    const [di,ei]=b.dataset.pdfDelEx.split(":").map(Number);
+    pdfImport.days[di].exercises.splice(ei,1); render(); });
+  document.querySelectorAll("[data-pdf-add-ex]").forEach(b=>b.onclick=()=>{
+    pdfImport.days[+b.dataset.pdfAddEx].exercises.push({name:"Novo exercício",group:"Outro",sets:3,reps:"8-12",rest:90,duration:0}); render(); });
+  document.querySelectorAll("[data-pdf-del-dia]").forEach(b=>b.onclick=()=>{
+    pdfImport.days.splice(+b.dataset.pdfDelDia,1); if(!pdfImport.days.length) pdfImport.days=null; render(); });
+  const addDia=$("#pdfAddDia")||$("#pdfMontar");
+  if(addDia) addDia.onclick=()=>{ pdfImport.days=pdfImport.days||[];
+    pdfImport.days.push({name:"Treino "+(pdfImport.days.length+1),exercises:[{name:"Novo exercício",group:"Outro",sets:3,reps:"8-12",rest:90,duration:0}]});
+    if(!pdfImport.divisionName) pdfImport.divisionName="Treino importado";
+    render(); };
+  const salvarModelo=$("#pdfSalvarModelo");
+  if(salvarModelo) salvarModelo.onchange=()=>{ pdfImport.salvarModelo=salvarModelo.checked; };
+  const aplicar=$("#pdfAplicar");
+  if(aplicar) aplicar.onclick=async()=>{
+    const st=student(); if(!st) return toast("Adicione uma aluna primeiro");
+    const dias=(pdfImport.days||[]).map(d=>({name:(d.name||"Treino").trim()||"Treino",
+      exercises:(d.exercises||[]).filter(e=>String(e.name||"").trim())})).filter(d=>d.exercises.length);
+    if(!dias.length) return toast("A prévia está sem exercícios — reconheça o texto ou adicione na mão.");
+    if(st.days.length && !confirm("Substituir o treino atual de "+st.name+" pelo treino importado? Registros de carga são preservados.")) return;
+    const nomeDivisao=(pdfImport.divisionName||"Treino importado").trim()||"Treino importado";
+    /* Mesma estrutura de qualquer treino do app: editar exercício,
+       séries, ordem, ⋮ e vídeo funciona igual depois de importar. */
+    const novosDias=dias.map(d=>({id:uid(),name:d.name,exercises:d.exercises.map(e=>{
+      const durM=String(e.reps||"").match(/^(\d{1,3})\s*(min|seg)\b/i);
+      const o=ex(String(e.name).trim(),GROUPS.includes(e.group)?e.group:"Outro",
+        Math.round(clampNum(e.sets,1,20,3)),String(e.reps||"8-12").trim()||"8-12",
+        Math.round(clampNum(e.rest,0,600,90)));
+      o.duration=durM?(durM[2].toLowerCase()==="min"?(+durM[1])*60:+durM[1]):Math.round(clampNum(e.duration,0,14400,0));
+      return o; })}));
+    applyLibraryVideos(novosDias);
+    const primeiraPrescricao=!st.days.length;
+    st.days=novosDias; st.divisionName=nomeDivisao;
+    const slots={1:[0],2:[0,3],3:[0,2,4],4:[0,1,3,4],5:[0,1,2,3,4],6:[0,1,2,3,4,5],7:[0,1,2,3,4,5,6]}[Math.min(novosDias.length,7)]||[];
+    st.week=[null,null,null,null,null,null,null];
+    slots.forEach((slot,i)=>{ if(novosDias[i]) st.week[slot]=novosDias[i].id; });
+    if(primeiraPrescricao) ensurePlanDates(st);
+    let modeloMsg="";
+    if(pdfImport.salvarModelo){
+      if(DB.divisions.some(d=>normExName(d.name)===normExName(nomeDivisao))) modeloMsg=" O modelo “"+nomeDivisao+"” já existia, então não dupliquei.";
+      else{ DB.divisions.push({id:uid(),name:nomeDivisao,days:JSON.parse(JSON.stringify(novosDias))});
+        DB.divisions[DB.divisions.length-1].days.forEach(d=>{ d.id=uid(); d.exercises.forEach(e=>e.id=uid()); });
+        DB.settings=DB.settings||{}; DB.settings.divisionsDirty=true; syncDivisionTemplates();
+        modeloMsg=" Salvei também como modelo de divisão."; }
+    }
+    save(); currentTab="treino"; selectedDayIdx=null; render(); syncStudent(st);
+    toast("✅ Treino importado para "+st.name+"."+modeloMsg);
+  };
+}
+
 /* Divisões */
 function viewDivisoes(){
   return maisBackHtml()+studentPicker()+`<div class="card"><h2>Modelos de divisão</h2>
+  <div class="row"><button class="btn" data-goto-importar>📄 Importar treino de PDF</button></div>
   ${DB.divisions.map(d=>`<div class="list-item"><span><strong>${esc(d.name)}</strong><br><small class="muted">${d.days.map(x=>esc(x.name)).join(" · ")}</small></span>
     <span class="row" style="flex:0 0 auto"><button class="btn small" data-rename-div="${esc(d.id)}">Renomear</button>
     <button class="btn small primary" data-apply-div="${esc(d.id)}">Aplicar</button></span></div>`).join("")}
@@ -4731,6 +5112,7 @@ function viewDivisoes(){
 }
 function bindDivisoes(){
   bindMaisBack(); bindStudentPicker();
+  document.querySelectorAll("[data-goto-importar]").forEach(b=>b.onclick=()=>{currentTab="importar";render();window.scrollTo(0,0);});
   document.querySelectorAll("[data-rename-div]").forEach(b=>b.onclick=async()=>{
     const d=DB.divisions.find(x=>x.id===b.dataset.renameDiv); if(!d) return;
     const n=prompt("Novo nome da divisão:", d.name); if(!n||!n.trim()) return;
