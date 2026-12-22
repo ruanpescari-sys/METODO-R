@@ -1184,8 +1184,8 @@ function normalizeDb(db){
     if(!Array.isArray(x.billing.history)) x.billing.history=[];
     if(x.code) x.code=String(x.code).trim().toUpperCase();
     /* Erro antigo gravado no aparelho nunca volta cru para a tela. */
-    if(/já existe um registro com esse código/i.test(x.syncError||""))
-      x.syncError="Não salvou da última vez. Toque em 💾 Salvar de novo que agora ele reconhece o cadastro que já existe.";
+    if(/já existe um registro com esse código|já existe no banco e não consegui juntar|já está em uso por outro cadastro/i.test(x.syncError||""))
+      x.syncError="Não salvou da última vez. Toque em 💾 Salvar de novo que agora ele junta o cadastro ou gera um código novo sozinho, sem perder o treino.";
   });
   juntarTodasDuplicadasLocais(db);
   ["checkins","habits","sessions"].forEach(k=>{ db[k]=db[k].filter(x=>x&&validISODate(x.date)); });
@@ -1557,7 +1557,7 @@ function traduzErroSync(err){
   if(/permission denied/i.test(msg)) return "O banco não deixou salvar por permissão. Me avise para eu te passar o arquivo certo; depois toque em 💾 Salvar de novo.";
   if(/row-level security|violates row-level/i.test(msg)) return "O banco bloqueou por segurança. Confira se entrou como treinador e toque em 💾 Salvar de novo.";
   if(/foreign key/i.test(msg)) return "Um registro ligado a este aluno não foi encontrado no banco. Toque em 💾 Salvar de novo; se continuar, me avise.";
-  if(erroDuplicadoBanco(err)) return "Este cadastro já existe no banco e não consegui juntar automaticamente. Feche e abra o app e toque em 💾 Salvar de novo; se continuar, me avise.";
+  if(erroDuplicadoBanco(err)) return "Este cadastro já existia no banco. Toque em 💾 Salvar de novo que eu junto automaticamente — e, se o código estiver em uso, gero um código novo sem perder o treino.";
   if(/fetch|network|failed to fetch|load failed|tempo esgotado|abort/i.test(msg)) return "Falha de conexão. Confira a internet e toque em 💾 Salvar de novo.";
   if(/jwt|token.*expired|not authenticated|invalid.*session/i.test(msg)) return "Sua sessão de treinador expirou. Saia, entre de novo como treinador e toque em 💾 Salvar.";
   if(faltaSchemaBanco(err,[])) return "Falta atualizar o banco para esta função. Me avise para eu te passar o arquivo certo; depois toque em 💾 Salvar de novo.";
@@ -1599,18 +1599,51 @@ function desligarTreinoRemoto(st){
   (st.days||[]).forEach(d=>{ d.remoteId=null; (d.exercises||[]).forEach(e=>{ e.remoteId=null; }); });
   st.knownDayIds=[]; st.knownExIds=[];
 }
-async function buscarAlunoPorCodigo(code){
-  const {data,error}=await sb.from("students").select("id,trainer_id,access_code").eq("access_code",code).limit(2);
+function normNomeAluno(n){
+  return String(n||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," ");
+}
+function codigoBancoNormalizado(row){ return String((row&&row.access_code)||"").trim().toUpperCase(); }
+/* Lista SÓ os alunos do treinador logado. É o caminho que enxerga o
+   cadastro existente de verdade: a busca direta por access_code sem
+   trainer_id cai no RLS ("trainer own students": trainer_id =
+   auth.uid()) e volta vazia quando a linha é de outra conta — aí o
+   app achava o código livre, tentava criar e o banco recusava pelo
+   access_code único global (23505), sem saída. Listando os próprios
+   e casando no aparelho, código com caixa/espaço diferente também
+   casa (a igualdade do banco é sensível a caixa). */
+async function listarAlunosDoTreinador(){
+  const {data,error}=await sb.from("students").select("id,trainer_id,access_code,name").eq("trainer_id",trainerUser.id);
   if(error) throw error;
-  return (data&&data[0])||null;
+  return data||[];
+}
+/* Troca o código da ficha mantendo os registros locais ligados a ela
+   (comentários/fotos/etc. guardam studentCode) apontando para o novo. */
+function trocarCodigoLocal(st,novo){
+  const antigo=st.code; st.code=novo;
+  if(antigo&&antigo!==novo&&typeof DB!=="undefined"&&DB){
+    ["logs","checkins","photos","posturalPhotos","posturalComments","comments","sessions","messages","assessments"].forEach(k=>{
+      (DB[k]||[]).forEach(x=>{ if(x.studentId===st.id&&x.studentCode===antigo) x.studentCode=novo; });
+    });
+  }
 }
 async function salvarLinhaAluno(st, base){
   juntarDuplicadasLocais(st);
   if(st.code) st.code=codigoAluno(st);
-  base.access_code=st.code;
-  let dono=st.code?await buscarAlunoPorCodigo(st.code):null;
-  if(dono && dono.trainer_id && dono.trainer_id!==trainerUser.id)
-    throw erroAmigavel("Este código de acesso já está em uso por outro cadastro. Me avise para gerar um código novo para este aluno; o treino continua salvo neste aparelho.");
+  if(!st.code) trocarCodigoLocal(st,uniqueStudentCode());
+  base.trainer_id=trainerUser.id; base.access_code=st.code;
+  let proprios=await listarAlunosDoTreinador();
+  const porCodigo=()=>proprios.find(r=>codigoBancoNormalizado(r)===st.code);
+  let dono=porCodigo();
+  if(!dono&&!isUuid(st.remoteId)){
+    /* Sem casar pelo código: se existe exatamente UM aluno próprio com
+       o mesmo nome e ele não está representado por outra ficha neste
+       aparelho, é a mesma pessoa (ficha local perdeu id/código) —
+       adota esse cadastro em vez de criar uma segunda Andressa. */
+    const nome=normNomeAluno(st.name);
+    const codigosLocais=new Set((DB.students||[]).filter(x=>x!==st&&!x.demo&&!x.deleted).map(x=>codigoAluno(x)));
+    const candidatos=nome?proprios.filter(r=>normNomeAluno(r.name)===nome&&!codigosLocais.has(codigoBancoNormalizado(r))):[];
+    if(candidatos.length===1) dono=candidatos[0];
+  }
   if(dono){
     if(st.remoteId!==dono.id){
       /* Ficha apontava para outro registro: os dias/exercícios dela são
@@ -1619,37 +1652,54 @@ async function salvarLinhaAluno(st, base){
       if(isUuid(st.remoteId)) desligarTreinoRemoto(st);
       st.remoteId=dono.id;
     }
-  } else if(isUuid(st.remoteId)){
-    const {data:existe,error}=await sb.from("students").select("id,trainer_id").eq("id",st.remoteId).limit(1);
-    if(error) throw error;
-    if(!existe||!existe.length){ st.remoteId=null; desligarTreinoRemoto(st); }
-    else if(existe[0].trainer_id&&existe[0].trainer_id!==trainerUser.id){ st.remoteId=null; desligarTreinoRemoto(st); }
+    /* Vale o código que já está no banco (convite já enviado continua
+       funcionando); a gravação normaliza caixa/espaço dele. */
+    const codigoBanco=codigoBancoNormalizado(dono);
+    if(codigoBanco&&codigoBanco!==st.code) trocarCodigoLocal(st,codigoBanco);
+    base.access_code=st.code;
+  } else if(isUuid(st.remoteId)&&!proprios.some(r=>r.id===st.remoteId)){
+    /* Id que não é aluno próprio (excluído no banco ou de outra conta):
+       desliga e salva como cadastro novo, preservando o treino. */
+    st.remoteId=null; desligarTreinoRemoto(st);
   }
   const atualizar=async()=>{
     const {data:upd,error}=await sb.from("students").update(base).eq("id",st.remoteId).select("id");
     if(error) throw error;
-    if(!upd||!upd.length) throw erroAmigavel("Não encontrei este aluno no banco. Feche e abra o app e toque em 💾 Salvar de novo; se continuar, me avise.");
+    if(!upd||!upd.length) throw erroAmigavel("Não encontrei este aluno no banco. Toque em 💾 Salvar de novo; se continuar, me avise.");
   };
-  try{
-    if(isUuid(st.remoteId)) await atualizar();
-    else{
-      const {data,error}=await sb.from("students").insert(base).select("id").single();
-      if(error) throw error;
-      st.remoteId=data.id;
+  const inserir=async()=>{
+    const {data,error}=await sb.from("students").insert(base).select("id").single();
+    if(error) throw error;
+    st.remoteId=data.id;
+  };
+  /* Salvar sempre termina: ou ✅, ou uma saída automática. Se o banco
+     recusar por código duplicado, o dono desse código não apareceu na
+     lista dos próprios — é de outro treinador/conta e o RLS esconde a
+     linha (sem vazar dado nenhum). Nesse caso gera um código novo
+     único para esta ficha e salva de verdade, com o treino intacto,
+     em vez de travar no erro. Corrida (criado entre a lista e a
+     gravação) adota o cadastro próprio que apareceu. */
+  for(let tentativa=0;tentativa<6;tentativa++){
+    try{
+      if(isUuid(st.remoteId)) await atualizar(); else await inserir();
+      return st.remoteId;
+    }catch(err){
+      if(!erroDuplicadoBanco(err)) throw err;
+      proprios=await listarAlunosDoTreinador();
+      const agora=porCodigo();
+      if(agora&&agora.id!==st.remoteId){
+        if(isUuid(st.remoteId)) desligarTreinoRemoto(st);
+        st.remoteId=agora.id;
+        continue;
+      }
+      let novo=uniqueStudentCode();
+      while(proprios.some(r=>codigoBancoNormalizado(r)===novo)) novo=uniqueStudentCode();
+      trocarCodigoLocal(st,novo); base.access_code=novo; st.novoCodigoGerado=novo;
+      if(isUuid(st.remoteId)&&!proprios.some(r=>r.id===st.remoteId)){ st.remoteId=null; desligarTreinoRemoto(st); }
     }
-  }catch(err){
-    if(!erroDuplicadoBanco(err)) throw err;
-    /* Corrida: alguém criou com esse código entre a busca e a gravação. */
-    dono=st.code?await buscarAlunoPorCodigo(st.code):null;
-    if(!dono||dono.id===st.remoteId)
-      throw erroAmigavel("Este código de acesso já está em uso por outro cadastro. Me avise para gerar um código novo para este aluno; o treino continua salvo neste aparelho.");
-    if(isUuid(st.remoteId)) desligarTreinoRemoto(st);
-    st.remoteId=dono.id;
-    await atualizar();
   }
-  return st.remoteId;
+  throw erroAmigavel("Não consegui salvar no banco agora. Confira a internet e toque em 💾 Salvar de novo; se continuar, me avise.");
 }
-
 async function syncStudentInner(st, opts){
   opts=opts||{};
   if(!st) return false;
@@ -1774,7 +1824,7 @@ async function syncStudentInner(st, opts){
     st.syncState=(st.anamnesisSyncError||st.billingSyncError)?"erro":"ok"; st.syncError=st.anamnesisSyncError||st.billingSyncError||""; st.syncedAt=new Date().toISOString(); if(st.syncState==="ok") st.syncedHash=studentFingerprint(st);
     save(); if(opts.render!==false) renderBackground();
     if(st.syncState!=="ok") return false;
-    if(!opts.silent) toast("✅ "+st.name+" salvo no banco. Já pode enviar o convite.");
+    if(!opts.silent){ if(st.novoCodigoGerado){ toast("✅ "+st.name+" salvo no banco. O código antigo já estava em uso, então gerei um novo ("+st.novoCodigoGerado+") — envie o convite novo para ela."); delete st.novoCodigoGerado; save(); } else toast("✅ "+st.name+" salvo no banco. Já pode enviar o convite."); }
     return true;
   }catch(err){
     console.warn("syncStudent", err);
@@ -1870,7 +1920,8 @@ async function saveStudentToDb(st){
     toast("⚠️ "+st.name+": treino salvo, mas "+failedPostural+" foto(s) postural(is) não salvaram"+(firstPosturalError?": "+firstPosturalError:"."));
     return false;
   }
-  toast("✅ "+st.name+" salvo no banco.");
+  if(st.novoCodigoGerado){ toast("✅ "+st.name+" salvo no banco. O código antigo já estava em uso, então gerei um novo ("+st.novoCodigoGerado+") — envie o convite novo para ela."); delete st.novoCodigoGerado; save(); render(); }
+  else toast("✅ "+st.name+" salvo no banco.");
   return true;
 }
 function saveDbButton(s){
@@ -4636,6 +4687,7 @@ function viewAlunos(){
   const dueSoon=DB.students.filter(x=>{const d=dueDays(x); return d!==null&&d<=7;});
   return `<div class="card"><h2>Alunos</h2>
   <p class="muted summary-line">${trainedToday.size} treinaram hoje${dueSoon.length?` · ${dueSoon.length} vencem em até 7 dias`:""}</p>
+  <div class="row"><button class="btn big-action" data-goto-importar>📄 Importar PDF</button></div>
   <input id="searchStudent" placeholder="Buscar aluno pelo nome" aria-label="Buscar aluno pelo nome">
   <div id="studentList">${DB.students.map(x=>studentRow(x)).join("")||'<p class="muted">Nenhum aluno ainda.</p>'}</div></div>
   ${alunosAtencaoHtml()}
@@ -4662,7 +4714,7 @@ function studentRow(s){
   ${studentShortcuts(s)}</div>`;
 }
 function bindAlunos(){
-  bindShortcuts();
+  bindShortcuts(); bindImportarButtons();
   document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{if(b.dataset.open!==currentStudentId){execState=null;execCommentPrefill="";}currentStudentId=b.dataset.open;selectedDayIdx=null;planViewMode="dia";currentTab="treino";render();window.scrollTo(0,0);});
   $("#searchStudent").oninput=e=>{const q=normExName(e.target.value);document.querySelectorAll("#studentList .list-item").forEach(i=>i.style.display=i.dataset.name.includes(q)?"":"none");
     document.querySelectorAll(".card .list-item[data-open], .card .list-item button[data-open]").forEach(()=>{});
@@ -4992,6 +5044,11 @@ function pdfImportPreviewHtml(st){
   <button class="btn primary big-action" id="pdfAplicar">✅ Aplicar em ${esc(st?st.name:"aluna")}</button>
   <p class="muted">Aplicar troca só o treino${st?" de "+esc(st.name):""}. Registros de carga, anamnese e cobrança ficam como estão. Depois de aplicar, o treino edita igual a qualquer outro: exercício, séries, ordem, ⋮ e vídeo.</p>
   </div>`;
+}
+/* Botão 📄 Importar PDF (Alunos e Treino): abre o conversor direto,
+   sem precisar caçar em Mais → Importar treino de PDF. */
+function bindImportarButtons(){
+  document.querySelectorAll("[data-goto-importar]").forEach(b=>b.onclick=()=>{currentTab="importar";render();window.scrollTo(0,0);});
 }
 function viewImportarPdf(){
   if(!isTrainer()) return `<div class="card"><p class="muted">Importar treino é só para o treinador.</p></div>`;
@@ -5937,6 +5994,7 @@ function viewTreino(){
     ${isTrainer()?`<div class="row plan-actions">
       <button class="btn primary big-action" id="inviteStudentTop">📩 Enviar convite</button>
       <button class="btn big-action" data-print-pdf>🖨️ PDF do planejamento</button>
+      <button class="btn big-action" data-goto-importar>📄 Importar PDF</button>
     </div>
     <div class="row plan-toggle" role="tablist" aria-label="Modo de visualização do planejamento">
       <button class="btn big-action ${planViewMode==="dia"?"active":""}" id="planModeDia" role="tab" aria-selected="${planViewMode==="dia"}">Por dia</button>
@@ -6460,7 +6518,7 @@ function bindExecucao(st,day){
 }
 
 function bindTreino(){
-  bindStudentPicker(); bindShortcuts(); bindEvoButtons();
+  bindStudentPicker(); bindShortcuts(); bindEvoButtons(); bindImportarButtons();
   const st=student(); if(!st) return;
   const saveDatesTop=$("#savePlanDatesTop");
   if(saveDatesTop) saveDatesTop.onclick=async()=>{
