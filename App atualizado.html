@@ -65,11 +65,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px so
 @media(max-width:700px){.week{grid-template-columns:repeat(2,1fr)}.setrow{grid-template-columns:42px 1fr 1fr 38px}.top-actions .btn{padding:8px}}
 @media print{.topbar,.tabs,.timer,.toast,#installBtn{display:none!important}body{background:#fff;color:#111}.card,.ex,.day,.kpi{background:#fff;border-color:#bbb;color:#111}.muted{color:#444}}
 /* Planejamento óbvio no celular */
-.student-open{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;padding:15px;margin:8px 0;font-size:1rem;min-height:64px}
-.student-open small{color:var(--muted);font-weight:500}
 .student-row{align-items:stretch}
 .student-main{flex:1;text-align:left;background:transparent;border:0;color:var(--text);cursor:pointer;padding:4px 2px;font-size:1rem;min-height:64px}
-.open-hint{display:block;margin-top:8px;color:var(--gold);font-weight:800}
 .student-actions{align-content:center}
 .plan-actions .big-action{flex:1 1 160px;padding:14px;min-height:52px}
 .day-chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 14px}
@@ -105,7 +102,6 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px so
 .plan-day-body{margin-top:4px}
 /* Link de vídeo ao lado de cada exercício */
 .video-link-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;padding:9px 11px;border:1px dashed var(--line);border-radius:11px;background:#0d1d33}
-.video-link-label{font-weight:800;color:var(--gold);white-space:nowrap}
 .video-link{color:#8fd0ff;font-weight:700;word-break:break-all;flex:1 1 180px}
 .video-link-empty{color:var(--muted);font-style:italic;flex:1 1 180px}
 .video-link-edit{display:flex;gap:7px;flex:1 1 260px;align-items:center}
@@ -142,11 +138,8 @@ details.section>summary{color:var(--text);font-size:1.08rem;padding:2px}
 .more-inline>summary{cursor:pointer;color:var(--muted);font-weight:700;padding:8px 6px;list-style:none}
 .more-inline>summary::-webkit-details-marker{display:none}
 .more-inline .btn{margin-top:6px}
-.sync-ok{color:var(--ok);font-size:.82rem;font-weight:700}
 .sync-warn{color:var(--warn);font-size:.82rem;font-weight:700}
-.student-open{border-color:transparent;background:#0f2138;padding:14px 16px;min-height:58px}
 .student-row{background:transparent;border-color:#1d3350}
-.open-hint{display:none}
 .day-chip{min-height:50px;padding:10px 12px}
 .plan-head h2{margin-bottom:2px}
 .plan-toggle .big-action{min-height:46px;padding:11px}
@@ -192,8 +185,6 @@ details.section>summary{color:var(--text);font-size:1.08rem;padding:2px}
 #chartFat{margin-top:12px}
 
 /* Ícones por aluno + resumo de evolução */
-.student-card{margin:8px 0}
-.student-card .student-open{margin:0}
 .student-shortcuts{display:flex;gap:8px;margin:8px 0 2px}
 .student-shortcuts .shortcut{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 6px;font-size:.88rem;border-color:#1d3350;background:#0f2138;min-height:56px}
 .student-shortcuts .shortcut span{font-size:1.25rem;line-height:1}
@@ -368,20 +359,15 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .exec-set input{padding:12px 10px;font-size:1.05rem;text-align:center}
 .exec-set-menu-btn{width:42px;min-height:46px;padding:9px 0;font-size:1.25rem;font-weight:900}
 .exec-set-menu{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;padding:4px 0 2px}
-.exec-rest-chip{display:block;margin:12px auto 4px;color:var(--gold);border-color:var(--line)}
 .exec-register{padding:17px;font-size:1.15rem;margin-top:12px;border-radius:14px}
 .exec-comments{padding:8px 0}
 .exec-comment{background:#0d1d33;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
-.exec-nav{display:flex;gap:10px;margin-top:16px}
-.exec-nav .btn{flex:1;padding:13px}
-.exec-nav .btn:disabled{opacity:.35;cursor:default}
 .exec-register-row{display:flex;gap:10px;align-items:stretch;margin-top:12px}
 .exec-register-row .exec-register{flex:1;margin-top:0}
 .exec-opts-btn{flex:0 0 58px;font-size:1.6rem;font-weight:900;border-radius:14px}
 .exec-opts-btn[aria-expanded="true"]{background:var(--gold);color:var(--navy);border-color:var(--gold)}
 #execOptsPanel{margin-top:10px}
 #execOptsPanel .ex-options-panel{margin:0}
-.exec-opt-info{font-weight:800;font-size:1.05rem;margin:4px 0}
 .timer-actions{display:flex;gap:8px}
 .timer-actions .btn{background:rgba(11,31,58,.12);border-color:rgba(11,31,58,.35);color:var(--navy);font-weight:850;min-height:42px}
 .exec-seq-panel{margin-bottom:10px}
@@ -431,7 +417,6 @@ main{padding-bottom:120px}
 /* Evolução por exercício */
 .evo-select{display:block;margin:6px 0 12px;font-weight:800}
 .evo-select select{width:100%;margin-top:6px;padding:13px;font-size:1rem}
-.evo-open-btn{flex:0 0 auto}
 #exEvolutionCard h3{margin:16px 0 8px}
 
 /* Lista do treino: ✓ amarelo = pendente, verde = série registrada */
@@ -585,12 +570,9 @@ table{display:block;overflow-x:auto;max-width:100%}
 .evo-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
 .evo-summary .kpi{padding:11px 10px}.evo-summary .kpi b{font-size:1.25rem}
 @media(max-width:640px){.evo-summary{grid-template-columns:repeat(2,1fr)}}
-.evo-controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
-.evo-seg{display:flex;flex:1 1 230px;background:#0d1d33;border:1px solid var(--line);border-radius:999px;padding:4px;gap:4px}
 .evo-seg-period{flex:1 1 190px}
 .evo-seg-btn{flex:1;min-height:42px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-weight:800;font-size:.92rem;cursor:pointer;padding:8px 6px}
 .evo-seg-btn.active{background:var(--gold);color:var(--navy)}
-.evo-chart-title{margin:14px 0 8px;font-size:1rem}
 .evo-chart-wrap{background:#0d1d33;border:1px solid var(--line);border-radius:16px;padding:8px 4px 2px}
 .evo-chart{width:100%;height:auto;display:block}
 .evo-grid{stroke:rgba(169,184,204,.22);stroke-width:1}
@@ -610,7 +592,6 @@ table{display:block;overflow-x:auto;max-width:100%}
 .exec-tabs{grid-template-columns:repeat(3,1fr)}
 .evo-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:6px 0 4px}
 .evo-metric-title{margin:0;font-size:1.35rem}
-.evo-para{margin:2px 0 0}
 .evo-period-sel select{padding:10px 12px;border-radius:12px;font-weight:700;max-width:190px}
 .evo-metric-btns{display:flex;gap:8px;overflow-x:auto;padding:12px 2px 4px;scrollbar-width:none}
 .evo-metric-btns::-webkit-scrollbar{display:none}
@@ -782,7 +763,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=21 (salvar idempotente)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=22 (varredura total: bugs, leveza e performance)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -802,6 +783,30 @@ const validISODate=s=>{ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(s||""))) return fa
   const [y,m,d]=String(s).split("-").map(Number), dt=new Date(y,m-1,d);
   return dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d; };
 const todayISO = () => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }; // data LOCAL do aparelho
+/* Exercício vindo do banco/localStorage nunca entra cru na tela:
+   séries/descanso/duração limitados (sem travar renderizando 999
+   séries), textos cortados e vídeo só http(s). */
+function sanitizeExercise(e){
+  e=e&&typeof e==="object"?e:{};
+  e.name=String(e.name||"Exercício").slice(0,120);
+  e.group=String(e.group||"Outro").slice(0,40);
+  e.sets=Math.round(clampNum(e.sets,1,20,3));
+  e.reps=String(e.reps??"8-12").slice(0,40)||"8-12";
+  e.rest=Math.round(clampNum(e.rest,0,600,90));
+  e.method=String(e.method||"Séries fixas").slice(0,40);
+  e.video=safeHttpUrl(e.video);
+  e.duration=Math.round(clampNum(e.duration,0,14400,0));
+  e.notes=String(e.notes||"").slice(0,2000);
+  return e;
+}
+const exerciseFromRemote=re=>sanitizeExercise({id:re.id,remoteId:re.id,name:re.name,group:re.muscle_group,
+  sets:re.sets,reps:re.rep_range,rest:re.rest_seconds,duration:re.duration_seconds||0,method:re.method,video:re.video_url||"",notes:re.notes||""});
+/* Carga/reps digitadas: só número limpo (vírgula vira ponto); "10abc"
+   ou "12,5 reps" não viram registro silencioso errado. */
+function parseCarga(raw){ const t=String(raw??"").trim().replace(",",".");
+  if(t==="") return 0; return /^\d+(\.\d+)?$/.test(t)?+t:NaN; }
+function parseReps(raw){ const t=String(raw??"").trim();
+  return /^\d+$/.test(t)?+t:NaN; }
 const normExName = n => String(n||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
 const METHODS = ["Séries fixas","Pirâmide crescente","Pirâmide decrescente","Drop set","Rest-pause","Bi-set","Super série","Cluster"];
 const GROUPS = ["Quadríceps","Glúteo","Posterior","Costas","Peitoral","Ombros","Bíceps","Tríceps","Panturrilha","Abdômen","Aeróbico","Outro"];
@@ -882,11 +887,11 @@ function fmtDuration(sec){
 }
 function prescriptionText(e){
   if(isTimed(e)) return ((+e.sets||1)>1?(+e.sets)+" × ":"")+"⏱️ "+fmtDuration(durationOf(e));
-  return e.sets+" séries · "+e.reps+" reps";
+  return Math.round(clampNum(e.sets,1,20,3))+" séries · "+esc(e.reps)+" reps";
 }
 /* Meta do card: sem repetir o nº de séries/blocos (ele vive no controle +/🗑️). */
 function prescriptionMetaText(e){
-  return isTimed(e)?"":" · "+e.reps+" reps";
+  return isTimed(e)?"":" · "+esc(e.reps)+" reps";
 }
 function parseDurationMinutes(raw, fallback){
   const s=String(raw??"").trim().toLowerCase().replace(",",".");
@@ -1164,20 +1169,23 @@ function juntarTodasDuplicadasLocais(db){
 
 function normalizeDb(db){
   db=db&&typeof db==="object"?db:{};
-  ["students","logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","videoLibrary"].forEach(k=>{ if(!Array.isArray(db[k])) db[k]=[]; });
+  /* Entrada corrompida (null/texto) em qualquer lista é descartada,
+     nunca derruba a abertura do app. */
+  const soObjetos=a=>Array.isArray(a)?a.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)):[];
+  ["students","logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","videoLibrary"].forEach(k=>{ db[k]=soObjetos(db[k]); });
+  db.deletedLogs=soObjetos(db.deletedLogs);
   if(!Array.isArray(db.divisions)||!db.divisions.length) db.divisions=divisionTemplates();
+  db.divisions=soObjetos(db.divisions);
+  if(!db.divisions.length) db.divisions=divisionTemplates();
   ensureFullBodyMisto4x(db.divisions);
-  db.divisions.forEach(dv=>(dv.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
-    e.sets=Math.round(clampNum(e.sets,1,20,3)); e.rest=Math.round(clampNum(e.rest,0,600,90));
-    e.duration=Math.round(clampNum(e.duration,0,14400,0)); e.video=safeHttpUrl(e.video); })));
+  db.divisions.forEach(dv=>{ dv.days=soObjetos(dv.days); dv.days.forEach(d=>{ d.exercises=soObjetos(d.exercises).map(sanitizeExercise); }); });
   db.extraSets=db.extraSets&&typeof db.extraSets==="object"?db.extraSets:{};
   db.settings=Object.assign({whatsappGroupUrl:"",whatsappGroupDisabled:false,ownerId:"",studentCode:""},db.settings||{});
   db.students.forEach(x=>{
-    x.days=Array.isArray(x.days)?x.days:[];
-    x.days.forEach(d=>{ d.exercises=Array.isArray(d.exercises)?d.exercises:[];
-      d.exercises.forEach(e=>{ e.sets=Math.round(clampNum(e.sets,1,20,3)); e.rest=Math.round(clampNum(e.rest,0,600,90));
-        e.duration=Math.round(clampNum(e.duration,0,14400,0));
-        e.video=safeHttpUrl(e.video); e.name=String(e.name||"Exercício").slice(0,120); }); });
+    x.name=String(x.name||"Aluno").slice(0,80);
+    x.days=soObjetos(x.days);
+    x.days.forEach(d=>{ d.name=String(d.name||"Treino").slice(0,80);
+      d.exercises=soObjetos(d.exercises).map(sanitizeExercise); });
     x.week=normalizeWeek(x.week);
     x.anamnesis=x.anamnesis&&typeof x.anamnesis==="object"?x.anamnesis:{};
     x.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},x.billing||{});
@@ -1193,8 +1201,13 @@ function normalizeDb(db){
      registro antigo em copos e vira décimos de litro, como no banco. */
   db.habits.forEach(h=>{ if(h.water!==null && h.water!==undefined && +h.water>5) h.water=+(+h.water/10).toFixed(1); });
   Object.keys(db.extraSets).forEach(k=>{ db.extraSets[k]=Math.round(clampNum(db.extraSets[k],0,17,0)); });
+  db.logs=db.logs.filter(l=>validISODate(l.date));
   db.logs.forEach(l=>{ l.load=clampNum(l.load,0,2000,0); l.reps=Math.round(clampNum(l.reps,0,1000,0));
-    l.setIndex=Math.round(clampNum(l.setIndex,0,39,0)); });
+    l.setIndex=Math.round(clampNum(l.setIndex,0,39,0));
+    l.exerciseName=String(l.exerciseName||"").slice(0,120); l.group=String(l.group||"Outro").slice(0,40); });
+  db.messages.forEach(m=>{ m.body=String(m.body||"").slice(0,2000); });
+  db.comments.forEach(c=>{ c.text=String(c.text||"").slice(0,2000); });
+  db.sessions=db.sessions.filter(x=>validISODate(x.date));
   db.videoLibrary.forEach(x=>{ x.name=String(x.name||""); x.video=safeHttpUrl(x.video); });
   db.videoLibrary=db.videoLibrary.filter(x=>x.name&&x.video);
   importLibraryFromStudents(db);
@@ -1208,8 +1221,12 @@ function load(){
 let saveQuotaWarned=false;
 function save(){
   try{
+    /* Clone só quando há foto sincronizada para não guardar no aparelho;
+       no caminho comum serializa direto (save roda a cada toque). */
+    const temFotoBanco=[...(DB.photos||[]),...(DB.posturalPhotos||[])].some(ph=>ph.dataUrl&&(ph.syncState==="ok"||ph.remoteId));
+    if(!temFotoBanco){ localStorage.setItem("metodoRextermo", JSON.stringify(DB)); return; }
     const clone=JSON.parse(JSON.stringify(DB));
-    (clone.photos||[]).forEach(ph=>{ if(ph.syncState==="ok"||ph.remoteId) ph.dataUrl=""; }); // foto no banco nao ocupa o aparelho
+    (clone.photos||[]).forEach(ph=>{ if(ph.syncState==="ok"||ph.remoteId) ph.dataUrl=""; });
     (clone.posturalPhotos||[]).forEach(ph=>{ if(ph.syncState==="ok"||ph.remoteId) ph.dataUrl=""; });
     localStorage.setItem("metodoRextermo", JSON.stringify(clone));
   }catch(e){
@@ -1363,12 +1380,9 @@ function isDirectVideo(url){ return /\.(mp4|mov|webm|m4v)($|\?)/i.test(String(ur
    target="_blank": no iPhone (principalmente no app da tela inicial) esse
    link abre o vídeo fora do app e, ao voltar, a página recarrega — como a
    sessão do treinador não era restaurada, caía na tela de login. */
-function directVideoTag(url, cls){
-  /* Se o arquivo não carregar (ex.: apagado do Storage), mostra aviso
-     amigável em vez de tela preta muda. Vale na biblioteca, no card do
-     exercício, no planejamento completo e no modo execução. */
+function directVideoTag(url, cls, preload){
   url=safeHttpUrl(url); if(!url) return "";
-  return `<span class="video-wrap"><video class="${cls||"video"}" src="${esc(url)}" controls playsinline webkit-playsinline preload="metadata" onerror="this.classList.add('video-broken');var m=this.nextElementSibling;if(m)m.classList.remove('hidden')"></video><span class="video-error hidden" role="alert">⚠️ Vídeo indisponível — peça ao treinador para reenviar.</span></span>`;
+  return `<span class="video-wrap"><video class="${esc(cls||"video")}" src="${esc(url)}" controls playsinline webkit-playsinline preload="${preload==="metadata"?"metadata":"none"}" onerror="this.classList.add('video-broken');var m=this.nextElementSibling;if(m)m.classList.remove('hidden')"></video><span class="video-error hidden" role="alert">⚠️ Vídeo indisponível — peça ao treinador para reenviar.</span></span>`;
 }
 function fmtMB(bytes){ return (bytes/1048576).toFixed(1).replace(".",",")+" MB"; }
 async function deleteGalleryVideo(url){
@@ -2176,14 +2190,6 @@ function pendingLogsOf(st){
   return (DB.logs||[]).filter(x=>x.studentId===st.id &&
     (x.syncState==="erro" || x.syncState==="pendente"));
 }
-function temPendenciaFilha(st){
-  const daily=pendingDailyOf(st);
-  return pendingAssessmentsOf(st).length || pendingPhotosOf(st).length ||
-    pendingPosturalOf(st).length || pendingPosturalCommentsOf(st).length ||
-    daily.checkins.length || daily.habits.length || daily.sessions.length ||
-    pendingMessagesOf(st).length || pendingLogsOf(st).length ||
-    (typeof pendingCommentsOf==="function" ? pendingCommentsOf(st).length : 0);
-}
 function studentSaveState(st){
   if(!st) return "pendente";
   if(st.syncState==="enviando") return "enviando";
@@ -2372,9 +2378,8 @@ async function loadRemoteStudentsInner(){
       }
       return prev; }
     const myDays = (days||[]).filter(d=>d.student_id===rs.id).map(rd=>({
-      id:rd.id, remoteId:rd.id, name:rd.name,
-      exercises:(exercises||[]).filter(e=>e.day_id===rd.id).map(re=>({id:re.id, remoteId:re.id, name:re.name, group:re.muscle_group,
-        sets:re.sets, reps:re.rep_range, rest:re.rest_seconds, duration:re.duration_seconds||0, method:re.method, video:re.video_url||"", notes:re.notes||""}))
+      id:rd.id, remoteId:rd.id, name:String(rd.name||"Treino").slice(0,80),
+      exercises:(exercises||[]).filter(e=>e.day_id===rd.id).map(exerciseFromRemote)
     }));
     const fresh={id:localId, remoteId:rs.id, name:rs.name, code:rs.access_code, divisionName:rs.division_name||"",
       days:myDays, week:normalizeWeek(rs.week_schedule),
@@ -2916,9 +2921,9 @@ const HABIT_FIELDS=["cardio","steps","water","sleepH"];
    antiga water_cups (int, RPC aceita 0-50) guarda décimos de litro
    (2,5 L = 25). Cardio/passos/ciclo antigos ficam no banco, fora da
    tela, e são preservados em toda gravação. */
-const waterFromRemote=v=>(v===null||v===undefined||v==="")?null:+(+v/10).toFixed(1);
+const waterFromRemote=v=>{ const n=numOrNull(v); return n===null?null:+(n/10).toFixed(1); };
 const waterToRemote=v=>(v===null||v===undefined||v==="")?null:Math.round(+v*10);
-const numOrNull=v=>(v===null||v===undefined||v==="")?null:+v;
+const numOrNull=v=>{ if(v===null||v===undefined||v==="") return null; const n=+v; return Number.isFinite(n)?n:null; };
 function checkinFromRemote(r, studentId, studentCode){
   return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.checkin_date,
     weight:numOrNull(r.weight_kg), pain:numOrNull(r.muscle_pain), joint:numOrNull(r.joint_pain),
@@ -3163,9 +3168,6 @@ async function syncPreparedSession(st, sess){
   renderBackground();
   return ok;
 }
-async function syncSession(st, dayName, comment){
-  return syncPreparedSession(st, prepareSession(st, dayName, comment));
-}
 function finishSummary(st, day, startedAt){
   const ids=new Set((day.exercises||[]).map(e=>e.id));
   const logs=(DB.logs||[]).filter(l=>l.studentId===st.id&&l.date===todayISO()&&ids.has(l.exerciseId));
@@ -3325,7 +3327,8 @@ async function faceIdPlatformAvailable(){
   }catch(e){}
   return true;
 }
-const b64urlEncode=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const b64urlEncode=buf=>{ const a=new Uint8Array(buf); let bin=""; for(let i=0;i<a.length;i+=8192) bin+=String.fromCharCode(...a.subarray(i,i+8192)); return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); };
+const utf8Bytes=str=>{ try{ return new TextEncoder().encode(str); }catch(e){ const u=unescape(encodeURIComponent(str)); return Uint8Array.from(u,c=>c.charCodeAt(0)); } };
 const b64urlDecode=str=>{ const b=atob(String(str).replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(b,c=>c.charCodeAt(0)).buffer; };
 function updateFaceIdButton(){
   const b=$("#faceIdBtn"); if(!b) return;
@@ -3337,7 +3340,7 @@ async function enableFaceId(){
   const cred=await navigator.credentials.create({publicKey:{
     challenge:crypto.getRandomValues(new Uint8Array(32)),
     rp:{name:"Treino Método R", id:location.hostname},
-    user:{id:new TextEncoder().encode(String(trainerUser.id)), name:trainerUser.email||"treinador", displayName:"Ruan Pescari"},
+    user:{id:utf8Bytes(String(trainerUser.id)), name:trainerUser.email||"treinador", displayName:"Ruan Pescari"},
     pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],
     authenticatorSelection:{authenticatorAttachment:"platform", userVerification:"required", residentKey:"preferred"},
     timeout:60000, attestation:"none"
@@ -3579,9 +3582,8 @@ async function entrarComoAlunoInner(rawCode, viaConvite, attempt){
       st.goal=data.goal||""; st.restrictions=data.restrictions||"";
       if(data.cycle_start!==undefined && st.cycleSyncState!=="erro" && st.cycleSyncState!=="pendente") st.cycleStart=data.cycle_start||"";
       enrichPendingCommentNames([st]);
-      st.days = (data.days||[]).map(d=>({id:d.id, remoteId:d.id, name:d.name,
-        exercises:(d.exercises||[]).map(e=>({id:e.id, remoteId:e.id, name:e.name, group:e.muscle_group,
-          sets:e.sets, reps:e.rep_range, rest:e.rest_seconds, duration:e.duration_seconds||0, method:e.method, video:e.video_url||"", notes:e.notes||""}))}));
+      st.days = (data.days||[]).map(d=>({id:d.id, remoteId:d.id, name:String(d.name||"Treino").slice(0,80),
+        exercises:(d.exercises||[]).map(exerciseFromRemote)}));
       st.week = normalizeWeek(data.week_schedule);
       try{ localStorage.setItem("metodoRinviteCode", code); localStorage.removeItem("metodoRinviteExplicitAt"); }catch(e){}
       save();
@@ -3770,10 +3772,10 @@ $("#timerPlus").onclick=()=>{
    Apagar o campo e salvar desativa o botão neste aparelho. */
 function whatsappGroupUrl(){
   if(DB.settings&&DB.settings.whatsappGroupDisabled) return "";
+  const valido=u=>/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+(?:\?[A-Za-z0-9=&_-]*)?$/.test(u)?u:"";
   const custom=String((DB.settings&&DB.settings.whatsappGroupUrl)||"").trim();
-  if(/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+/.test(custom)) return custom;
-  const padrao=String(CFG.whatsappGroupUrl||"").trim();
-  return /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+/.test(padrao)?padrao:"";
+  if(valido(custom)) return custom;
+  return valido(String(CFG.whatsappGroupUrl||"").trim());
 }
 function whatsappGroupButtonHtml(){
   const u=whatsappGroupUrl();
@@ -3812,7 +3814,8 @@ function whatsappSettingsHtml(){
 function bindWhatsappSettings(){
   const b=$("#saveWhatsGroup"); if(!b) return;
   b.onclick=async()=>{
-    const v=$("#whatsGroupUrl").value.trim();
+    const campo=$("#whatsGroupUrl"); if(!campo) return;
+    const v=campo.value.trim();
     if(v && !/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+/.test(v)){
       toast("⚠️ Esse link não parece de grupo do WhatsApp (chat.whatsapp.com/...)."); return;
     }
@@ -3881,10 +3884,12 @@ function billingStatus(st){
 function isBlocked(st){
   return !!st && billingOf(st).block && dueDays(st)!==null && dueDays(st)<0;
 }
-function payLinkFor(st){ const v=(billingOf(st).payLink||"").trim();
-  if(v) return safeHttpUrl(v)&&/^https:\/\//i.test(v)?v:""; // link próprio inválido NÃO cai no genérico
-  const d=String(CFG.paymentUrl||"").trim(); return /^https:\/\//i.test(d)?d:""; }
+function payLinkFor(st){ const v=String(billingOf(st).payLink||"").trim();
+  if(v) return /^https:\/\//i.test(v)?safeHttpUrl(v):""; // link próprio inválido NÃO cai no genérico
+  const d=String(CFG.paymentUrl||"").trim(); return /^https:\/\//i.test(d)?safeHttpUrl(d):""; }
 function readBillingForm(st){
+  if(!$("#billPayLink")||!$("#billAmount")||!$("#due")||!$("#plan")||!$("#billCycle")||!$("#billBlock"))
+    return "⚠️ Tela de cobrança não está aberta — reabra e tente de novo.";
   const pay=$("#billPayLink").value.trim();
   if(pay && !(/^https:\/\//i.test(pay)&&safeHttpUrl(pay))) return "⚠️ Link de pagamento precisa ser um https:// válido.";
   const amount=$("#billAmount").value.trim();
@@ -4017,16 +4022,19 @@ function collectAlerts(){
   const alerts=[];
   if(!session) return alerts;
   if(isTrainer()){
+    const naoLidasPorAluno={}, comentariosPorAluno={};
+    (DB.messages||[]).forEach(m=>{ if(m.sender==="student"&&!m.readAt) (naoLidasPorAluno[m.studentId]=naoLidasPorAluno[m.studentId]||[]).push(m); });
+    (DB.comments||[]).forEach(c=>{ if(!isCommentDeleted(c)&&commentSender(c)==="student"&&!c.readAt&&c.syncState==="ok") (comentariosPorAluno[c.studentId]=comentariosPorAluno[c.studentId]||[]).push(c); });
     DB.students.forEach(s=>{
-      const unreadRows=(DB.messages||[]).filter(m=>m.studentId===s.id&&m.sender==="student"&&!m.readAt);
+      const unreadRows=naoLidasPorAluno[s.id]||[];
       if(unreadRows.length) alerts.push({key:"chat:"+s.id+":"+latestAlertId(unreadRows)+":"+unreadRows.length,icon:"💬",text:unreadRows.length+" mensagem(ns) de "+s.name,tab:"chat",studentId:s.id});
-      const unreadCommentRows=(DB.comments||[]).filter(c=>!isCommentDeleted(c)&&c.studentId===s.id&&commentSender(c)==="student"&&!c.readAt&&c.syncState==="ok");
+      const unreadCommentRows=comentariosPorAluno[s.id]||[];
       if(unreadCommentRows.length) alerts.push({key:"comments:"+s.id+":"+latestAlertId(unreadCommentRows)+":"+unreadCommentRows.length,icon:"💬",kind:"comments",
         text:unreadCommentRows.length+" comentário(s) de "+s.name+" no treino",tab:"treino",studentId:s.id});
       const st=billingStatus(s);
       if(st.days!==null&&st.days<=7) alerts.push({key:"due:"+s.id+":"+s.dueDate+":"+(st.days<0?"vencido":st.days===0?"hoje":"7d"),icon:"💳",text:s.name+" "+st.label,tab:"acompanhamento",studentId:s.id});
     });
-    const recent=(DB.sessions||[]).filter(x=>(Date.now()-new Date(x.date+"T12:00"))/86400000<=2)
+    const recent=(DB.sessions||[]).filter(x=>{ const dias=(Date.now()-new Date(x.date+"T12:00"))/86400000; return dias>=-1&&dias<=2; })
       .sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,8);
     recent.forEach(x=>{
       const s=DB.students.find(y=>y.id===x.studentId); if(!s) return;
@@ -4204,9 +4212,8 @@ async function refreshStudentData(){
     st.goal=data.goal||""; st.restrictions=data.restrictions||"";
     if(data.cycle_start!==undefined && st.cycleSyncState!=="erro" && st.cycleSyncState!=="pendente") st.cycleStart=data.cycle_start||"";
     enrichPendingCommentNames([st]);
-    st.days=(data.days||[]).map(d=>({id:d.id,remoteId:d.id,name:d.name,
-      exercises:(d.exercises||[]).map(e=>({id:e.id,remoteId:e.id,name:e.name,group:e.muscle_group,
-        sets:e.sets,reps:e.rep_range,rest:e.rest_seconds,duration:e.duration_seconds||0,method:e.method,video:e.video_url||"",notes:e.notes||""}))}));
+    st.days=(data.days||[]).map(d=>({id:d.id,remoteId:d.id,name:String(d.name||"Treino").slice(0,80),
+      exercises:(d.exercises||[]).map(exerciseFromRemote)}));
     st.week=normalizeWeek(data.week_schedule);
     save();
     await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st),refreshPostural(st),refreshCheckinsHabits(st),refreshStudentLogs(st)]);
@@ -4339,7 +4346,7 @@ function photosCardHtml(st){
   }
   const a=photos.find(p=>p.id===compareA), b=photos.find(p=>p.id===compareB);
   const fig=(p,tag)=>p?`<figure class="compare-fig"><span class="compare-tag">${tag} · ${dataBR2(p.date)}</span>
-    <img src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="Foto de evolução de ${dataBR2(p.date)}">
+    <img loading="lazy" decoding="async" src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="Foto de evolução de ${dataBR2(p.date)}">
     <figcaption>📅 ${dataBR2(p.date)}${p.label?" · "+esc(p.label):""}</figcaption></figure>`:"";
   return `<div class="card photos-card" data-photos-card><h2>📷 Fotos de evolução — antes / depois</h2>
     ${photos.length>=2?`<div class="compare-grid">${fig(a,"Antes")}${fig(b,"Depois")}</div>
@@ -4353,7 +4360,7 @@ function photosCardHtml(st){
     </div>
     ${photos.length?`<div class="photos">${photos.map(p=>`<figure style="margin:0">
       <button class="photo-thumb ${p.id===compareA||p.id===compareB?"selected":""}" data-compare="${p.id}" aria-label="Comparar foto de ${dataBR2(p.date)}">
-      <img src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="Foto de evolução"></button>
+      <img loading="lazy" decoding="async" src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="Foto de evolução"></button>
       <figcaption class="photo-date">📅 ${dataBR2(p.date)}${p.syncState==="erro"?' · <span class="sync-warn">⚠️ só neste aparelho</span>':""}
       <button class="btn small ghost" data-del-photo="${p.id}">Excluir</button></figcaption></figure>`).join("")}</div>`:""}
   </div>`;
@@ -4657,7 +4664,7 @@ function posturalPositionHtml(st,pos,label){
     :`<div class="postural-empty">Sem foto de ${esc(label.toLowerCase())} ainda.</div>`;
   const history=list.length>1?`<div class="postural-history" aria-label="Histórico de ${esc(label)}">
       ${list.slice().reverse().map(p=>`<button class="photo-thumb ${photo&&p.id===photo.id?"selected":""}" data-postural-history="${p.id}" data-position="${pos}" aria-label="Ver foto de ${esc(label)} de ${dataBR2(p.date)}">
-        <img src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="">
+        <img loading="lazy" decoding="async" src="${esc(/^data:image\//.test(p.dataUrl||"")?p.dataUrl:"")}" alt="">
         <span>📅 ${dataBR2(p.date)}</span></button>`).join("")}
     </div>`:"";
   const laudo=photo?`<div class="postural-laudo" data-postural-laudo="${photo.id}">
@@ -4983,7 +4990,7 @@ function renderDue(){
 function studentPicker(){
   if(!isTrainer() || DB.students.length<2) return "";
   return `<div class="picker"><label>Aluno
-    <select id="studentSel">${DB.students.map(s=>`<option value="${s.id}" ${s.id===currentStudentId?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label></div>`;
+    <select id="studentSel">${DB.students.map(s=>`<option value="${esc(s.id)}" ${s.id===currentStudentId?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label></div>`;
 }
 function bindStudentPicker(){
   const sel=$("#studentSel"); if(sel) sel.onchange=()=>{currentStudentId=sel.value;selectedDayIdx=null;evalDraft=null;execState=null;execCommentPrefill="";render();};
@@ -5013,8 +5020,8 @@ function bindShortcuts(){
    busca, lista com atalhos/convite/💾 Salvar e novo aluno. */
 function alunosAtencaoHtml(){
   const today=todayISO();
-  const lastDate=id=>DB.sessions.filter(x=>x.studentId===id).map(x=>x.date).sort().pop();
-  const inactive=DB.students.filter(x=>{const d=lastDate(x.id); return !d || (Date.now()-new Date(d))/86400000>=4;});
+  const ultimaSessao={}; DB.sessions.forEach(x=>{ if(validISODate(x.date)&&(!ultimaSessao[x.studentId]||x.date>ultimaSessao[x.studentId])) ultimaSessao[x.studentId]=x.date; });
+  const inactive=DB.students.filter(x=>{const d=ultimaSessao[x.id]; return !d || (Date.now()-new Date(d+"T12:00"))/86400000>=4;});
   const dueSoon=DB.students.filter(x=>{const d=dueDays(x); return d!==null&&d<=7;});
   const attMap=new Map();
   inactive.forEach(x=>attMap.set(x.id,{s:x,label:"inativo há 4+ dias"}));
@@ -5049,7 +5056,7 @@ function viewAlunos(){
 }
 function studentRow(s){
   const saved=studentSaveState(s)==="salvo";
-  return `<div class="list-item student-row" data-name="${esc(normExName(s.name))}">
+  return `<div class="list-item student-row" data-name="${esc(normExName(s.name).replace(/[<>"']/g,""))}">
   <button class="student-main" data-open="${esc(s.id)}" aria-label="Ver planejamento de ${esc(s.name)}"><strong>${esc(s.name)}</strong><br><small class="muted">${esc(s.divisionName||"Sem divisão")}${planStartOf(s)?" · começo "+esc(dataBR2(planStartOf(s))):""}${s.dueDate?" · vence "+esc(dataBR2(s.dueDate)):""}</small><br>
   ${saved ? "" : s.syncState==="enviando" ? '<span class="sync-warn">⏳ salvando no banco…</span>' : '<span class="sync-warn">⚠️ toque em 💾 Salvar</span>'+((s.syncError||s.anamnesisSyncError)?'<br><small class="muted">'+esc(s.syncError||s.anamnesisSyncError)+'</small>':"")}
   </button>
@@ -5062,7 +5069,6 @@ function bindAlunos(){
   bindShortcuts(); bindImportarButtons();
   document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{if(b.dataset.open!==currentStudentId){execState=null;execCommentPrefill="";}currentStudentId=b.dataset.open;selectedDayIdx=null;planViewMode="dia";currentTab="treino";render();window.scrollTo(0,0);});
   $("#searchStudent").oninput=e=>{const q=normExName(e.target.value);document.querySelectorAll("#studentList .list-item").forEach(i=>i.style.display=i.dataset.name.includes(q)?"":"none");
-    document.querySelectorAll(".card .list-item[data-open], .card .list-item button[data-open]").forEach(()=>{});
     const att=[...document.querySelectorAll("h2")].find(h=>h.textContent.includes("Precisam de atenção"));
     if(att&&att.parentElement) att.parentElement.querySelectorAll(".list-item").forEach(i=>i.style.display=normExName(i.textContent).includes(q)?"":"none");};
   const copySel=$("#copySource"), copyBtn=$("#copyStudent");
@@ -5072,7 +5078,7 @@ function bindAlunos(){
   if(startZeroBtn) startZeroBtn.onclick=()=>{
     if(window.__addingStudent) return; window.__addingStudent=true;
     setTimeout(()=>window.__addingStudent=false,1500);
-    const name=$("#newName").value.trim().slice(0,80);
+    const name=(($("#newName")||{}).value||"").trim().slice(0,80);
     if(!name){ window.__addingStudent=false; return toast("Digite o nome do aluno"); }
     /* Novo de verdade: divisão pré-estabelecida escolhida ou em branco
        total. Nunca herda treino, anamnese ou cobrança de outra aluna —
@@ -5090,7 +5096,7 @@ function bindAlunos(){
     /* Sem ninguém escolhido não copia nada — sem cair na aluna atual. */
     const src=(srcSel&&srcSel.value)?DB.students.find(x=>x.id===srcSel.value):null;
     if(!src){ window.__addingStudent=false; return toast("Escolha de quem copiar em “Copiar treino de” — ou use 🌱 Começar do zero."); }
-    const name=$("#newName").value.trim().slice(0,80)||("Cópia de "+src.name);
+    const name=(($("#newName")||{}).value||"").trim().slice(0,80)||("Cópia de "+src.name);
     const st=makeStudent(name,null);
     st.divisionName=src.divisionName||"";
     st.days=JSON.parse(JSON.stringify(src.days||[]));
@@ -5272,7 +5278,7 @@ function parseTreinoTexto(texto){
     /* Séries × reps (ou × tempo) */
     let sets=null,reps="",duration=0,idx=-1;
     let mm=l.match(/(\d{1,2})\s*[x×]\s*(\d{1,3})\s*(min|segundos?|seg|s)\b/i);
-    if(mm){ sets=+mm[1]; duration=/^min/i.test(mm[3])?(+mm[2])*60:+mm[2]; reps=(+mm[2])+" "+(/^min/i.test(mm[3])?"min":"seg"); idx=mm.index; }
+    if(mm){ sets=+mm[1]; duration=Math.min(14400,/^min/i.test(mm[3])?(+mm[2])*60:+mm[2]); reps=(+mm[2])+" "+(/^min/i.test(mm[3])?"min":"seg"); idx=mm.index; }
     if(!mm){
       mm=l.match(/(\d{1,2})\s*[x×]\s*(\d{1,3}(?:\s*(?:[-–]|a)\s*\d{1,3})?)/);
       if(mm){ sets=+mm[1]; reps=mm[2].replace(/\s+/g,"").replace(/a(?=\d)/,"-"); idx=mm.index;
@@ -5284,7 +5290,7 @@ function parseTreinoTexto(texto){
     }
     if(!mm){
       mm=l.match(/(\d{1,3})\s*min\b/i);
-      if(mm && limparNomeExercicio(l.slice(0,mm.index)).length>=3){ sets=1; duration=(+mm[1])*60; reps=(+mm[1])+" min"; idx=mm.index; }
+      if(mm && limparNomeExercicio(l.slice(0,mm.index)).length>=3){ sets=1; duration=Math.min(14400,(+mm[1])*60); reps=(+mm[1])+" min"; idx=mm.index; }
     }
     const descansoM=l.match(/descanso\s*(?:de\s*)?(\d{2,3})\s*s/i);
     if(mm){
@@ -5420,6 +5426,7 @@ function bindImportarPdf(){
   const file=$("#pdfFile");
   if(file) file.onchange=async()=>{
     const f=file.files&&file.files[0]; if(!f) return;
+    if(f.size>25*1024*1024){ pdfImport.erro="PDF muito grande (acima de 25 MB). Envie um PDF menor ou cole o texto do treino."; render(); return; }
     pdfImport.fileName=f.name; pdfImport.erro=""; pdfImport.status="Lendo o PDF…"; render();
     try{
       const extraido=await extrairTextoPdf(f);
@@ -5638,15 +5645,15 @@ function bindBiblioteca(){
   if(uploadBtn && fileInput){
     uploadBtn.onclick=()=>{
       if(libUploading) return;
-      if(!$("#libName").value.trim()){ toast("Digite o nome do exercício antes de enviar o vídeo."); $("#libName").focus(); return; }
+      if(!(($("#libName")||{}).value||"").trim()){ toast("Digite o nome do exercício antes de enviar o vídeo."); ($("#libName")||{}).focus&&$("#libName").focus(); return; }
       fileInput.click();
     };
     fileInput.onchange=async ()=>{
       const file=fileInput.files && fileInput.files[0];
       fileInput.value="";
       if(!file || libUploading) return;
-      const name=$("#libName").value.trim(), group=$("#libGroup").value;
-      if(!name){ toast("Digite o nome do exercício antes de enviar o vídeo."); $("#libName").focus(); return; }
+      const name=(($("#libName")||{}).value||"").trim(), group=($("#libGroup")||{}).value||"";
+      if(!name){ toast("Digite o nome do exercício antes de enviar o vídeo."); ($("#libName")||{}).focus&&$("#libName").focus(); return; }
       if(!file.size){ toast("⚠️ Esse vídeo está vazio (0 bytes). Escolha outro."); return; }
       if(!/\.(mp4|mov|webm|m4v)$/i.test(file.name||"") || (file.type && !/^video\//.test(file.type))){
         toast("⚠️ Formato não toca no app da aluna. Envie MP4, MOV, WebM ou M4V (ideal: 15–30s)."); return; }
@@ -5674,13 +5681,13 @@ function bindBiblioteca(){
   }
   const saveBtn=$("#libSave");
   if(saveBtn) saveBtn.onclick=async ()=>{
-    const name=$("#libName").value.trim(), group=$("#libGroup").value;
-    let url=$("#libVideo").value.trim();
+    const name=(($("#libName")||{}).value||"").trim(), group=($("#libGroup")||{}).value||"";
+    let url=(($("#libVideo")||{}).value||"").trim();
     if(!name) return toast("Digite o nome do exercício.");
     if(url && !/^https?:\/\//i.test(url)) url="https://"+url;
     let ok=false;
     try{ const u=new URL(url); ok=(u.protocol==="http:"||u.protocol==="https:") && u.hostname.includes("."); }catch(e){}
-    if(!ok){ toast("Cole um link de vídeo válido (YouTube, Instagram ou MP4)."); $("#libVideo").focus(); return; }
+    if(!ok){ toast("Cole um link de vídeo válido (YouTube, Instagram ou MP4)."); ($("#libVideo")||{}).focus&&$("#libVideo").focus(); return; }
     if(bibliotecaEditId){
       const x=videoLibrary().find(y=>y.id===bibliotecaEditId);
       let oldName="";
@@ -6477,9 +6484,9 @@ function execVideoHtml(e){
   const url=safeHttpUrl(e.video);
   const yt=url.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)([\w-]{6,})/);
   if(yt) return `<button class="exec-video" data-exec-video="${yt[1]}" aria-label="Assistir vídeo de execução de ${esc(e.name)}">
-    <img src="https://img.youtube.com/vi/${yt[1]}/hqdefault.jpg" alt="">
+    <img loading="lazy" decoding="async" src="https://img.youtube.com/vi/${yt[1]}/hqdefault.jpg" alt="">
     <span class="exec-play">▶</span><span class="exec-video-label">Vídeo de execução</span></button>`;
-  if(isDirectVideo(url)) return directVideoTag(url,"video exec-video-el");
+  if(isDirectVideo(url)) return directVideoTag(url,"video exec-video-el","metadata");
   if(url) return `<a class="exec-video exec-video-link" href="${esc(url)}" target="_blank" rel="noopener">
     <span class="exec-play">▶</span><span class="exec-video-label">Assistir vídeo de execução</span></a>`;
   return `<div class="exec-video exec-video-empty"><span class="exec-video-icon">🏋️</span>
@@ -6737,7 +6744,7 @@ function bindExecucao(st,day){
       }
     }
     if(si===undefined) return toast("Informe as repetições da série");
-    const loadRaw=get("load",si).trim(), load=loadRaw===""?0:parseFloat(loadRaw.replace(",",".")), reps=parseInt(get("reps",si)), rir=null; // carga vazia = peso corporal (0)
+    const load=parseCarga(get("load",si)), reps=parseReps(get("reps",si)), rir=null; // carga vazia = peso corporal (0)
     if(!(reps>0&&reps<=1000)) return toast("Repetições inválidas: informe um número maior que zero.");
     if(!(load>=0&&load<=2000)) return toast("Carga inválida: informe 0 ou mais (kg).");
     const prevBest=Math.max(0,...DB.logs.filter(l=>l.studentId===st.id&&normExName(l.exerciseName)===normExName(e.name)&&l.date!==todayISO()).map(l=>l.load||0));
@@ -6868,7 +6875,7 @@ function bindTreino(){
   const saveDatesTop=$("#savePlanDatesTop");
   if(saveDatesTop) saveDatesTop.onclick=async()=>{
     const b=billingOf(st);
-    const ini=$("#planStartTop").value, ven=$("#planDueTop").value;
+    const ini=($("#planStartTop")||{}).value||"", ven=($("#planDueTop")||{}).value||"";
     if((ini&&!validISODate(ini))||(ven&&!validISODate(ven))) return toast("⚠️ Data inválida — confira começo e vencimento.");
     if(ini&&ven&&ini>ven) return toast("⚠️ Começo do plano depois do vencimento — confira as datas.");
     b.startDate=ini; st.dueDate=ven;
@@ -7005,7 +7012,7 @@ function bindTreino(){
         return;
       }
       const get=f=>card.querySelector(`[data-f="${f}"][data-si="${si}"]`).value;
-      const loadRaw=get("load").trim(), load=loadRaw===""?0:parseFloat(loadRaw.replace(",",".")), reps=parseInt(get("reps")), rir=null; // carga vazia = peso corporal (0)
+      const load=parseCarga(get("load")), reps=parseReps(get("reps")), rir=null; // carga vazia = peso corporal (0)
       if(!(load>=0&&load<=2000)) return toast("Carga inválida: informe 0 ou mais (kg).");
       if(!(reps>=0&&reps<=1000)) return toast("Repetições inválidas.");
       const existing=DB.logs.find(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()&&l.setIndex===si);
@@ -7181,7 +7188,7 @@ function bindTreino(){
   });
   const finish=$("#finishWorkout");
   if(finish) finish.onclick=()=>{
-    const comment=$("#sessionComment").value.trim();
+    const comment=(($("#sessionComment")||{}).value||"").trim();
     finishWorkoutFlow(st, day, comment, null);
   };
 }
@@ -7294,7 +7301,7 @@ function viewChat(){
     ${isTrainer()&&sb&&!studentSavedInDb(st)?`<p class="msg err">⚠️ ${esc(st.name)} ainda não salvou no banco — toque em 💾 Salvar no banco no aluno para o chat funcionar no celular dele.</p>`:""}
     <div class="chat-msgs" id="chatMsgs">
       ${msgs.map(m=>`<div class="chat-row ${m.sender===mySender?"mine":"theirs"}">
-        <div class="chat-bubble">${esc(m.body)}<small>${fmtChatTime(m.createdAt)}${m.failed?' · <span class="chat-failed">⚠️ não enviou</span> <button class="btn small" data-retry-msg="'+m.id+'">Reenviar</button>':""}</small></div>
+        <div class="chat-bubble">${esc(m.body)}<small>${fmtChatTime(m.createdAt)}${m.failed?' · <span class="chat-failed">⚠️ não enviou</span> <button class="btn small" data-retry-msg="${esc(m.id)}">Reenviar</button>':""}</small></div>
       </div>`).join("")||`<p class="muted chat-empty">${isTrainer()?"Sem mensagens ainda.":"Sem mensagens. Manda a primeira 👇"}</p>`}
     </div>
     <form class="chat-composer" id="chatForm">
@@ -7409,7 +7416,7 @@ function exerciseOptionsFor(st){
 function exerciseSeries(st,name,opt){
   const byDate={};
   const fallbackDuration=(opt&&opt.duration)||0;
-  DB.logs.filter(l=>l.studentId===st.id && (exKey(l.exerciseName)===exKey(name) || (opt&&opt.ids&&l.exerciseId&&opt.ids.includes(l.exerciseId)))).forEach(l=>{
+  DB.logs.filter(l=>l.studentId===st.id && validISODate(l.date) && (exKey(l.exerciseName)===exKey(name) || (opt&&opt.ids&&l.exerciseId&&opt.ids.includes(l.exerciseId)))).forEach(l=>{
     const d=byDate[l.date]||(byDate[l.date]={date:l.date,sets:0,reps:0,volume:0,maxLoad:0,minLoad:0,avgLoad:0,loadSets:0,bestReps:0,minutes:0});
     const load=+l.load||0, reps=+l.reps||0;
     d.sets++; d.reps+=reps; d.volume+=load*reps;
@@ -7451,7 +7458,7 @@ function evoDetailText(d,timed){
   return `${dataBR(d.date)} · volume ${fmt2(d.volume)} kg · peso máximo ${fmt2(d.maxLoad)} kg · mínimo ${fmt2(d.minLoad)} kg · ${d.sets} série(s) · ${d.reps} reps`;
 }
 const MESES_CURTOS=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
-function dataCurta(iso){ const p=String(iso||"").split("-"); return p.length===3?String(+p[2]).padStart(2,"0")+" "+(MESES_CURTOS[+p[1]-1]||""):String(iso||""); }
+function dataCurta(iso){ if(!validISODate(String(iso||"").slice(0,10))) return ""; const p=String(iso).slice(0,10).split("-"); return p[2]+" "+(MESES_CURTOS[+p[1]-1]||""); }
 function smoothPath(pts){
   if(pts.length<3) return pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
   let d="M"+pts[0][0].toFixed(1)+" "+pts[0][1].toFixed(1);
@@ -7741,7 +7748,7 @@ function lineChart(canvas, labels, values){
   if(!canvas) return;
   const dpr=window.devicePixelRatio||1, w=canvas.clientWidth||320, h=240;
   canvas.width=w*dpr; canvas.height=h*dpr;
-  const ctx=canvas.getContext("2d"); if(!ctx) return; ctx.scale(dpr,dpr);
+  let ctx=null; try{ ctx=canvas.getContext("2d"); }catch(e){} if(!ctx) return; ctx.scale(dpr,dpr);
   ctx.font="12px system-ui"; ctx.textAlign="center";
   if(!values.length){ ctx.fillStyle="#a9b8cc"; ctx.fillText("Sem dados ainda",w/2,h/2); return; }
   const padL=14, padR=14, padT=26, padB=34;
@@ -7766,19 +7773,19 @@ function lineChart(canvas, labels, values){
 }
 
 /* Progresso */
-function weekKey(dateStr){ const d=new Date(dateStr+"T12:00"); const dow=(d.getDay()+6)%7; d.setDate(d.getDate()-dow); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function weekKey(dateStr){ if(!validISODate(String(dateStr||"").slice(0,10))) return ""; const d=new Date(String(dateStr).slice(0,10)+"T12:00"); const dow=(d.getDay()+6)%7; d.setDate(d.getDate()-dow); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 function viewProgresso(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const sessions=DB.sessions.filter(s=>s.studentId===st.id);
   return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+bodyChartsHtml(st)+`
-  <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${String(s.date||"").split("-").reverse().join("/")} — ${esc(s.dayName)}</span><span class="muted">${esc(commentWithoutEffort(s.comment||""))}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`
+  <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${dataBR2(s.date)} — ${esc(s.dayName)}</span><span class="muted">${esc(commentWithoutEffort(s.comment||""))}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`
   +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2></div>${viewAvaliacao({embedded:true})}</div>`:"");
 }
 function barChart(canvas, labels, values){
   if(!canvas) return;
   const dpr=window.devicePixelRatio||1, w=canvas.clientWidth||320, h=240;
   canvas.width=w*dpr; canvas.height=h*dpr;
-  const ctx=canvas.getContext("2d"); if(!ctx) return; ctx.scale(dpr,dpr);
+  let ctx=null; try{ ctx=canvas.getContext("2d"); }catch(e){} if(!ctx) return; ctx.scale(dpr,dpr);
   const max=Math.max(1,...values), bw=w/Math.max(1,labels.length);
   ctx.fillStyle="#a9b8cc"; ctx.font="12px system-ui"; ctx.textAlign="center";
   values.forEach((v,i)=>{
@@ -7795,7 +7802,7 @@ function drawCharts(){
   document.querySelectorAll("details.section").forEach(d=>{ if(!d.dataset.chartBound){ d.dataset.chartBound="1"; d.addEventListener("toggle",()=>{ if(d.open) drawCharts(); }); } });
   const st=student(); if(!st) return;
   const logs=DB.logs.filter(l=>l.studentId===st.id);
-  const byWeek={}; logs.forEach(l=>{const k=weekKey(l.date);byWeek[k]=(byWeek[k]||0)+l.load*l.reps;});
+  const byWeek={}; logs.forEach(l=>{const k=weekKey(l.date); if(k) byWeek[k]=(byWeek[k]||0)+(+l.load||0)*(+l.reps||0);});
   const weeks=Object.keys(byWeek).sort().slice(-8);
   barChart($("#chartWeek"), weeks.map(k=>k.slice(5).split("-").reverse().join("/")), weeks.map(k=>byWeek[k]));
   /* Volume por grupamento fica só nas linhas realizado/prescrito do
@@ -7849,7 +7856,7 @@ function anamnesisOf(st){
   return st.anamnesis;
 }
 function idadeDe(nascimento, emData){
-  if(!nascimento) return null;
+  if(!validISODate(String(nascimento||"").slice(0,10))) return null;
   const n=new Date(nascimento+"T12:00"), h=emData?new Date(emData+"T12:00"):new Date();
   if(isNaN(n)) return null;
   let a=h.getFullYear()-n.getFullYear();
@@ -7870,7 +7877,6 @@ const FOLD_LABELS={peitoral:"Peitoral",axilarMedia:"Axilar média",triceps:"Trí
    abdominal, coxa média e panturrilha. Tríceps/subescapular/abdominal
    já estão no Pollock; aqui entram as que faltavam. */
 const PHOTO_FOLDS=["triceps","subescapular","biceps","cristaIliaca","supraEspinhal","abdomen","coxaMedia","panturrilha"];
-const EXTRA_FOLDS=["biceps","cristaIliaca","supraEspinhal","coxaMedia","panturrilha"];
 /* Antropometria nova: só o lado direito, sem pescoço e sem ombro
    (pedido do Ruan). Avaliações antigas continuam exibindo tudo o que foi
    salvo — inclusive pescoço, ombro e lado esquerdo — via CIRC_LABELS. */
@@ -7927,7 +7933,7 @@ function assessmentsOf(st){
 }
 const fmt1=v=>(v===null||v===undefined||v===""||isNaN(+v))?"-":(+v).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1});
 const fmtDelta=(v,unit)=>{ if(v===null||v===undefined||isNaN(v)) return ""; const s=v>0?"+":""; return ` (${s}${fmt1(v)}${unit})`; };
-const dataBR=d=>d?String(d).slice(0,10).split("-").reverse().join("/"):"-";
+const dataBR=d=>validISODate(String(d||"").slice(0,10))?String(d).slice(0,10).split("-").reverse().join("/"):"-";
 
 let evalDraft=null;
 function novoEvalDraft(st){
@@ -8213,7 +8219,7 @@ function viewAcomp(){
   const historico=Object.keys(porData).sort().reverse().slice(0,7).map(d=>{
     const {ck={},hab={}}=porData[d];
     const pendente=ck.syncState==="erro"||hab.syncState==="erro";
-    return `<tr><td>${dataBR2(d)}</td><td>${ck.energy?esc(energyLabel(ck.energy)):"-"}</td><td>${ck.pain??"-"}/5</td><td>${ck.joint??"-"}/5</td><td>${fmt(hab.water," L")}</td><td>${fmt(hab.sleepH,"h")}</td><td>${pendente?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`;
+    return `<tr><td>${dataBR2(d)}</td><td>${ck.energy?esc(energyLabel(ck.energy)):"-"}</td><td>${esc(ck.pain??"-")}/5</td><td>${esc(ck.joint??"-")}/5</td><td>${esc(fmt(hab.water," L"))}</td><td>${esc(fmt(hab.sleepH,"h"))}</td><td>${pendente?'<span class="sync-warn">⚠️ só neste aparelho</span>':""}</td></tr>`;
   }).join("");
   return studentPicker()+`
   <details class="card section" open><summary>Check-in</summary>
