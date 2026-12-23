@@ -643,6 +643,32 @@ table{display:block;overflow-x:auto;max-width:100%}
 .finish-done-ok{width:100%;min-height:54px;margin-top:8px}
 @media(max-width:420px){.effort-grid{gap:6px}.effort-btn{min-height:50px}}
 
+/* atualizar=26: título com aba de minimizar ao lado (Alunos/grupamento) */
+.section-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.section-head h2,.section-head h3{margin:0}
+.weekly-volume .section-head{margin:18px 0 8px}
+.collapse-toggle{flex:0 0 auto;min-height:44px;white-space:nowrap}
+.weekly-total{margin:2px 0 4px}.weekly-total strong{color:var(--gold)}
+.evo-delta{margin:6px 0 0}
+
+/* atualizar=27: GIFs padrão leves (thumbnail 1 quadro; loop só ao abrir) */
+.ex-thumb{flex:0 0 auto;width:56px;height:56px;border-radius:12px;overflow:hidden;background:#0a1728;border:1px solid var(--line);display:grid;place-items:center}
+.ex-thumb img{width:100%;height:100%;object-fit:contain}
+.gif-anim{position:relative;display:block;width:min(320px,100%);aspect-ratio:1;margin:8px auto;background:#0a1728;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.gif-anim img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;animation:gifLoop 1.8s linear infinite}
+.gif-anim img:nth-child(2){animation-delay:.6s}
+.gif-anim img:nth-child(3){animation-delay:1.2s}
+@keyframes gifLoop{0%{opacity:1}33.3%{opacity:1}33.4%{opacity:0}100%{opacity:0}}
+.gif-custom{display:block;width:min(320px,100%);margin:8px auto;border-radius:16px;border:1px solid var(--line);background:#0a1728}
+.gif-credit{font-size:.78rem;text-align:center;margin:4px 0 8px}
+.gif-credit a{color:var(--gold)}
+.exec-gif{position:relative;border-radius:16px}
+.exec-gif>img{display:block;width:min(360px,100%);margin:0 auto;border-radius:16px;border:1px solid var(--line);background:#0a1728}
+.exec-gif .gif-anim{width:min(360px,100%);margin:0 auto}
+.exec-gif-label{display:block;text-align:center;font-weight:800;margin-top:6px}
+.lib-gifs-title{margin:22px 0 4px;color:var(--gold)}
+.lib-item .ex-thumb{margin-right:10px}
+@media (prefers-reduced-motion: reduce){.gif-anim img{animation:none;opacity:0}.gif-anim img:first-child{opacity:1}}
 </style>
 </head>
 <body>
@@ -712,7 +738,6 @@ window.METODO_R_CONFIG = {
   whatsappGroupUrl: "https://chat.whatsapp.com/FmzvDctqtqR26RibWSjPdd?s=cl&p=i&iam=2",
   vapidPublicKey: "" // push com app fechado: cole a chave pública VAPID (ver README)
 };
-
 </script>
 <script>
 /* Convite: aviso imediato, antes do CDN do Supabase e do app.
@@ -765,7 +790,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=25 (treinador: ao entrar, salva automaticamente todos os alunos pendentes de uma vez; abrir aluno/polling continua sem salvar sozinho)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=27 PACOTE ÚNICO (tudo do atualizar=26 — alunos em ordem alfabética com aba para minimizar ao lado; Evolução por grupamento só com minimizar, sem mudar a ordem; cintura da Evolução corporal lê perímetro da avaliação em qualquer formato salvo e o botão nunca fica morto; Evolução enxuta sem KPI duplicado e com seção secundária recolhida, sem perder dado — JUNTO com GIFs de execução dos exercícios já prescritos aos alunos, cadastrados na biblioteca de mídia e reutilizáveis ao montar treinos; um upload só)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -810,6 +835,37 @@ function parseCarga(raw){ const t=String(raw??"").trim().replace(",",".");
 function parseReps(raw){ const t=String(raw??"").trim();
   return /^\d+$/.test(t)?+t:NaN; }
 const normExName = n => String(n||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
+/* Ordem alfabética pt-BR ignorando acento/caixa, sem mexer na ordem
+   salva de DB.students (só a exibição ordena uma cópia). */
+function compararNomes(a,b){
+  const na=normExName(a), nb=normExName(b);
+  if(na<nb) return -1; if(na>nb) return 1;
+  return String(a||"").localeCompare(String(b||""),"pt-BR",{sensitivity:"base"});
+}
+function alunosOrdenados(lista){ return [...(lista||[])].sort((a,b)=>compararNomes(a&&a.name,b&&b.name)); }
+/* Medida salva como número, "72,5" ou "72.5" vira número; resto = null. */
+function numeroMedida(v){
+  if(v===null||v===undefined||v==="") return null;
+  const n=typeof v==="number"?v:parseFloat(String(v).trim().replace(/\s+/g,"").replace(",","."));
+  return Number.isFinite(n)?n:null;
+}
+/* Perímetros em qualquer formato já salvo: circ ou circumferences,
+   chave cintura/Cintura/waist/cintura_cm, valor com vírgula. */
+function circNormalizado(x){
+  const fontes=[x&&x.circ,x&&x.circumferences,x&&x.perimetros].filter(o=>o&&typeof o==="object"&&!Array.isArray(o));
+  const out={};
+  fontes.forEach(f=>Object.entries(f).forEach(([k,v])=>{
+    const n=numeroMedida(v); if(n===null||!(n>0)) return;
+    const chave=normExName(k).replace(/[^a-z0-9]/g,"");
+    if(chave==="cintura"||chave==="waist"||chave==="cinturacm"||chave==="waistcm") out.cintura=n;
+    else if(out[k]===undefined) out[k]=n;
+  }));
+  return out;
+}
+function cinturaDaAvaliacao(x){
+  const n=circNormalizado(x).cintura;
+  return (n!==undefined&&n>=10&&n<=300)?n:null;
+}
 const METHODS = ["Séries fixas","Pirâmide crescente","Pirâmide decrescente","Drop set","Rest-pause","Bi-set","Super série","Cluster"];
 const GROUPS = ["Quadríceps","Glúteo","Posterior","Costas","Peitoral","Ombros","Bíceps","Tríceps","Panturrilha","Abdômen","Aeróbico","Outro"];
 /* Grupamento canônico para somar sem duplicar: acento/caixa/espaço e
@@ -1040,6 +1096,12 @@ let collapsedPlanDays = new Set(); // planejamento completo: dias minimizados (c
 try{ collapsedPlanDays = new Set(JSON.parse(localStorage.getItem("metodoRcollapsedDays")||"[]")); }catch(e){}
 function saveCollapsedPlanDays(){ try{ localStorage.setItem("metodoRcollapsedDays", JSON.stringify([...collapsedPlanDays])); }catch(e){} }
 function planDayKey(st,d){ return st.id+":"+d.id; }
+/* atualizar=26: minimizar lembrado neste aparelho (não grava no banco,
+   não cria pendência): lista de Alunos e "Por grupamento" da Evolução. */
+let alunosMinimizado=false, grupamentoMinimizado=false;
+try{ alunosMinimizado=localStorage.getItem("metodoRalunosMinimizado")==="1"; }catch(e){}
+try{ grupamentoMinimizado=localStorage.getItem("metodoRgrupamentoMinimizado")==="1"; }catch(e){}
+function guardarMinimizado(chave,valor){ try{ localStorage.setItem(chave,valor?"1":"0"); }catch(e){} }
 let sb = null;
 let trainerUser = null;
 let chatSyncError = "";
@@ -1235,6 +1297,10 @@ function normalizeDb(db){
     l.setIndex=Math.round(clampNum(l.setIndex,0,39,0));
     l.exerciseName=String(l.exerciseName||"").slice(0,120); l.group=String(l.group||"Outro").slice(0,40); });
   db.messages.forEach(m=>{ m.body=String(m.body||"").slice(0,2000); });
+  /* Avaliação antiga: perímetro pode vir em circumferences, com chave
+     divergente ou valor "72,5" — normaliza para circ numérico, senão a
+     cintura sumia da Evolução corporal mesmo estando salva. */
+  db.assessments.forEach(x=>{ const c=circNormalizado(x); if(Object.keys(c).length) x.circ=c; });
   db.comments.forEach(c=>{ c.text=String(c.text||"").slice(0,2000); });
   db.sessions=db.sessions.filter(x=>validISODate(x.date));
   db.videoLibrary.forEach(x=>{ x.name=String(x.name||""); x.video=safeHttpUrl(x.video); });
@@ -1274,6 +1340,80 @@ function libraryEntryFor(name){
   return videoLibrary().find(x=>normExName(x.name)===k) || null;
 }
 function libraryVideoFor(name){ const x=libraryEntryFor(name); return x ? (x.video||"") : ""; }
+/* ---------- GIFs padrão de execução (atualizar=27) ----------
+   Só exercícios JÁ prescritos aos alunos nos modelos do app (BASE +
+   Full Body Misto 4x + Abdução na polia) — nenhum exercício novo.
+   Fonte: Workout Guide, de Bryl Lim (arte derivada de Everkinetic /
+   Greg Priday), 3 quadros por exercício em loop tipo GIF, licença
+   CC BY-SA 4.0 (uso comercial ok com crédito; adaptações na mesma
+   licença). Arte sem alteração; só apresentamos os 3 quadros em
+   sequência. Servidos por CDN com versão fixa (jsDelivr/npm
+   @bryllim/workout-guide@1.0.0), NADA embutido no arquivo único.
+   Leve: lista mostra 1 quadro (thumbnail, loading=lazy); os 3 quadros
+   do loop só carregam ao abrir o GIF/execução (data-src + ontoggle).
+   Sem GIF (de propósito, para não confundir máquina — Ruan acrescenta
+   depois pelo campo de vídeo/GIF): Remada triângulo e Remada aberta
+   (remador), sem desenho fiel localizado na fonte livre.
+   NÃO grava no banco nem cria pendência: é padrão por nome. O vídeo/
+   GIF do treinador (exercício ou biblioteca) sempre prevalece; ao
+   excluir o dele da biblioteca, o GIF padrão volta sozinho. Para
+   acrescentar/trocar depois: cole o link de vídeo ou GIF no campo do
+   exercício ou na biblioteca (mesmo campo de sempre). */
+const GIF_CDN="https://cdn.jsdelivr.net/npm/@bryllim/workout-guide@1.0.0/assets/";
+const DEFAULT_GIFS=[
+ ["Agachamento no Smith","Quadríceps","smith-machine-squat"],
+ ["Leg press 45°","Quadríceps","leg-press"],
+ ["Leg press","Quadríceps","leg-press"],
+ ["Cadeira extensora","Quadríceps","leg-extension"],
+ ["Agachamento hack","Quadríceps","hack-squat"],
+ ["Agachamento búlgaro","Quadríceps","bulgarian-split-squat"],
+ ["Elevação pélvica","Glúteo","hip-thrust"],
+ ["Búlgaro com halteres","Glúteo","bulgarian-split-squat"],
+ ["Cadeira abdutora","Glúteo","hip-abduction-machine"],
+ ["Abdução na polia","Glúteo","cable-standing-hip-abduction"],
+ ["Terra sumô","Glúteo","sumo-deadlift"],
+ ["Levantamento terra","Posterior","deadlift"],
+ ["Stiff","Posterior","romanian-deadlift"],
+ ["Cadeira flexora","Posterior","seated-leg-curl"],
+ ["Puxada alta","Costas","lat-pulldown"],
+ ["Puxada ampla","Costas","wide-grip-lat-pulldown"],
+ ["Remada baixa","Costas","seated-cable-row"],
+ ["Pulldown braços estendidos","Costas","straight-arm-pulldown"],
+ ["Voador (peck deck)","Peitoral","pec-deck"],
+ ["Supino reto com halteres","Peitoral","dumbbell-bench-press"],
+ ["Desenvolvimento com halteres","Ombros","dumbbell-seated-shoulder-press"],
+ ["Desenvolvimento máquina","Ombros","machine-shoulder-press"],
+ ["Elevação lateral","Ombros","lateral-raise"],
+ ["Rosca direta com halteres","Bíceps","bicep-curl"],
+ ["Rosca bíceps","Bíceps","bicep-curl"],
+ ["Tríceps na polia","Tríceps","tricep-pushdown"],
+ ["Rosca tríceps","Tríceps","tricep-pushdown"],
+ ["Panturrilha em pé","Panturrilha","standing-calf-raise"],
+ ["Prancha","Abdômen","plank"]
+].map(([name,group,slug])=>({name,group,slug}));
+function defaultGifFor(name){
+  const k=normExName(name); if(!k) return null;
+  return DEFAULT_GIFS.find(x=>normExName(x.name)===k) || null;
+}
+function isGifImageUrl(url){ return /\.(gif|webp|png|jpe?g|svg)($|\?)/i.test(String(url||"")); }
+const GIF_CREDIT_HTML=`<p class="muted gif-credit">GIF: ilustrações de <a href="https://github.com/bryllim/workout-guide" target="_blank" rel="noopener">Bryl Lim (Workout Guide)</a>, arte derivada de <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>, licença <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>`;
+/* Thumbnail leve da lista: 1 quadro só, lazy. Vídeo do treinador
+   prevalece (sem thumbnail); GIF/link de imagem dele vira thumbnail. */
+function exerciseThumbHtml(e){
+  const url=safeHttpUrl(e.video) || safeHttpUrl(libraryVideoFor(e.name));
+  if(url) return isGifImageUrl(url)
+    ? `<span class="ex-thumb"><img loading="lazy" decoding="async" src="${esc(url)}" alt="" onerror="this.parentNode.remove()"></span>` : "";
+  const g=defaultGifFor(e.name); if(!g) return "";
+  return `<span class="ex-thumb" data-gif-thumb="${esc(g.slug)}"><img loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-2.svg" alt="" onerror="this.parentNode.remove()"></span>`;
+}
+/* Loop tipo GIF (3 quadros). defer=true: quadros só carregam quando o
+   <details> abre (ontoggle troca data-src por src). */
+function gifAnimHtml(g,name,defer){
+  const imgs=[1,2,3].map(n=>`<img ${defer?`data-src="${GIF_CDN}${g.slug}/frame-${n}.svg"`:`loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-${n}.svg"`} alt="" onerror="var p=this.closest('.gif-anim');if(p)p.remove()">`).join("");
+  return `<span class="gif-anim" data-gif-anim="${esc(g.slug)}" role="img" aria-label="GIF de execução de ${esc(name||g.name)}">${imgs}</span>`;
+}
+const GIF_DETAILS_TOGGLE=`ontoggle="if(this.open)this.querySelectorAll('img[data-src]').forEach(function(i){i.src=i.dataset.src;i.removeAttribute('data-src')})"`;
+
 function importLibraryFromStudents(db){
   db=db||DB; db.videoLibrary=db.videoLibrary||[];
   const seen=new Set(db.videoLibrary.map(x=>normExName(x.name)));
@@ -1498,10 +1638,15 @@ async function uploadGalleryVideo(file, name, group, onStatus){
 function swapLibraryOptions(group, currentName){
   const own=videoLibrary().filter(x=>(x.group||"Outro")===group);
   const names=[...(EXERCISE_LIBRARY[group]||[])];
+  /* Exercícios prescritos com GIF padrão entram como opção reutilizável
+     ao montar/substituir (não é catálogo novo: são os dos alunos). */
+  DEFAULT_GIFS.filter(x=>x.group===group).forEach(x=>{
+    if(!names.some(n=>normExName(n)===normExName(x.name))) names.push(x.name); });
   own.forEach(x=>{ if(!names.some(n=>normExName(n)===normExName(x.name))) names.push(x.name); });
   return names.map(n=>{
     const hasVideo=!!libraryVideoFor(n);
-    return `<option value="${esc(n)}" ${n===currentName?"selected":""}>${esc(n)}${hasVideo?" ▶":""}</option>`;
+    const mark=hasVideo?" ▶":(defaultGifFor(n)?" 🎞️":"");
+    return `<option value="${esc(n)}" ${n===currentName?"selected":""}>${esc(n)}${mark}</option>`;
   }).join("");
 }
 let toastTimer=null;
@@ -5229,7 +5374,7 @@ function renderDue(){
 function studentPicker(){
   if(!isTrainer() || DB.students.length<2) return "";
   return `<div class="picker"><label>Aluno
-    <select id="studentSel">${DB.students.map(s=>`<option value="${esc(s.id)}" ${s.id===currentStudentId?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label></div>`;
+    <select id="studentSel">${alunosOrdenados(DB.students).map(s=>`<option value="${esc(s.id)}" ${s.id===currentStudentId?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label></div>`;
 }
 function bindStudentPicker(){
   const sel=$("#studentSel"); if(sel) sel.onchange=()=>{currentStudentId=sel.value;selectedDayIdx=null;evalDraft=null;execState=null;execCommentPrefill="";render();};
@@ -5266,7 +5411,7 @@ function alunosAtencaoHtml(){
   inactive.forEach(x=>attMap.set(x.id,{s:x,label:"inativo há 4+ dias"}));
   dueSoon.forEach(x=>{ const prev=attMap.get(x.id); const lbl="💳 "+billingStatus(x).label+(isBlocked(x)?" · bloqueado":"");
     attMap.set(x.id,{s:x,label:prev?prev.label+" · "+lbl:lbl}); });
-  const attention=[...attMap.values()];
+  const attention=[...attMap.values()].sort((a,b)=>compararNomes(a.s.name,b.s.name));
   if(!attention.length) return "";
   return `<div class="card"><h2>Precisam de atenção</h2>
     ${attention.map(({s:x,label})=>`<div class="list-item"><span>${esc(x.name)} <small class="muted">${esc(label)}</small></span><button class="btn small" data-open="${esc(x.id)}">Abrir</button></div>`).join("")}
@@ -5276,16 +5421,19 @@ function viewAlunos(){
   const today=todayISO();
   const trainedToday=new Set(DB.sessions.filter(x=>x.date===today).map(x=>x.studentId));
   const dueSoon=DB.students.filter(x=>{const d=dueDays(x); return d!==null&&d<=7;});
-  return `<div class="card"><h2>Alunos</h2>
+  const ordenados=alunosOrdenados(DB.students);
+  return `<div class="card"><div class="section-head"><h2>Alunos <small class="muted">(${ordenados.length})</small></h2>
+  <button type="button" class="btn small collapse-toggle" id="toggleStudentList" aria-expanded="${!alunosMinimizado}" aria-controls="studentListWrap">${alunosMinimizado?"▾ Expandir":"▴ Minimizar"}</button></div>
   <p class="muted summary-line">${trainedToday.size} treinaram hoje${dueSoon.length?` · ${dueSoon.length} vencem em até 7 dias`:""}</p>
   <div class="row"><button class="btn big-action" data-goto-importar>📄 Importar PDF</button></div>
+  <div id="studentListWrap" ${alunosMinimizado?'class="hidden"':""}>
   <input id="searchStudent" placeholder="Buscar aluno pelo nome" aria-label="Buscar aluno pelo nome">
-  <div id="studentList">${DB.students.map(x=>studentRow(x)).join("")||'<p class="muted">Nenhum aluno ainda.</p>'}</div></div>
+  <div id="studentList">${ordenados.map(x=>studentRow(x)).join("")||'<p class="muted">Nenhum aluno ainda.</p>'}</div></div></div>
   ${alunosAtencaoHtml()}
   <details class="card section"><summary>＋ Novo aluno</summary>
     <label>Nome <input id="newName"></label>
     <label>Divisão pré-estabelecida<select id="newDivision"><option value="" selected>Em branco (sem divisão)</option>${DB.divisions.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} · ${(d.days||[]).length} treino${(d.days||[]).length===1?"":"s"}</option>`).join("")}</select></label>
-    ${DB.students.length?`<label>Copiar treino de<select id="copySource"><option value="" selected>Não copiar de ninguém</option>${DB.students.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></label>`:""}
+    ${DB.students.length?`<label>Copiar treino de<select id="copySource"><option value="" selected>Não copiar de ninguém</option>${alunosOrdenados(DB.students).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></label>`:""}
     <p class="muted">🌱 Começar do zero usa a divisão escolhida (ou em branco total), sem herdar nada de outra aluna. Copiar só acontece se você escolher alguém em “Copiar treino de”.</p>
     <div class="row new-student-actions">
       <button id="startStudentZero" class="btn primary big-action">🌱 Começar do zero</button>
@@ -5306,6 +5454,15 @@ function studentRow(s){
 }
 function bindAlunos(){
   bindShortcuts(); bindImportarButtons();
+  const toggleAlunos=$("#toggleStudentList");
+  if(toggleAlunos) toggleAlunos.onclick=()=>{
+    alunosMinimizado=!alunosMinimizado;
+    guardarMinimizado("metodoRalunosMinimizado",alunosMinimizado);
+    const wrap=$("#studentListWrap");
+    if(wrap) wrap.classList.toggle("hidden",alunosMinimizado);
+    toggleAlunos.textContent=alunosMinimizado?"▾ Expandir":"▴ Minimizar";
+    toggleAlunos.setAttribute("aria-expanded",String(!alunosMinimizado));
+  };
   document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{if(b.dataset.open!==currentStudentId){execState=null;execCommentPrefill="";}currentStudentId=b.dataset.open;selectedDayIdx=null;planViewMode="dia";currentTab="treino";render();window.scrollTo(0,0);});
   $("#searchStudent").oninput=e=>{const q=normExName(e.target.value);document.querySelectorAll("#studentList .list-item").forEach(i=>i.style.display=i.dataset.name.includes(q)?"":"none");
     const att=[...document.querySelectorAll("h2")].find(h=>h.textContent.includes("Precisam de atenção"));
@@ -5378,7 +5535,7 @@ function viewMais(){
   <div class="mais-menu">
     <button class="btn mais-item" data-mais-goto="divisoes"><span aria-hidden="true">📋</span><span><strong>Modelos de divisão</strong><small>${st?`Aplicar ou trocar a divisão de ${esc(st.name)}`:"Escolher a divisão pronta do aluno"}</small></span><span aria-hidden="true">›</span></button>
     <button class="btn mais-item" data-mais-goto="importar"><span aria-hidden="true">📄</span><span><strong>Importar treino de PDF</strong><small>Enviar o PDF ou colar o texto e aplicar na aluna</small></span><span aria-hidden="true">›</span></button>
-    <button class="btn mais-item" data-mais-goto="biblioteca"><span aria-hidden="true">📚</span><span><strong>Biblioteca de vídeos</strong><small>Vídeos de execução e upload da galeria</small></span><span aria-hidden="true">›</span></button>
+    <button class="btn mais-item" data-mais-goto="biblioteca"><span aria-hidden="true">📚</span><span><strong>Biblioteca de vídeos e GIFs</strong><small>GIFs de execução, seus vídeos e upload da galeria</small></span><span aria-hidden="true">›</span></button>
   </div></div>
   ${faceIdSettingsHtml()}
   ${whatsappSettingsHtml()}`;
@@ -5796,15 +5953,37 @@ function bibliotecaFiltrada(){
     .filter(x=>(!bibliotecaGrupo || (x.group||"Outro")===bibliotecaGrupo) && (!q || normExName(x.name).includes(q)))
     .sort((a,b)=>(a.group||"").localeCompare(b.group||"") || a.name.localeCompare(b.name));
 }
+function bibliotecaGifsHtml(){
+  const q=normExName(bibliotecaBusca);
+  const list=DEFAULT_GIFS
+    .filter(x=>(!bibliotecaGrupo || x.group===bibliotecaGrupo) && (!q || normExName(x.name).includes(q)))
+    .sort((a,b)=>a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
+  let html=`<h3 class="lib-gifs-title">🎞️ GIFs padrão dos exercícios dos alunos</h3>
+  <p class="muted">Já entram sozinhos na prescrição e na execução quando o nome casa — para a aluna identificar a máquina/exercício. Thumbnail leve na lista; o loop só carrega ao abrir. Para trocar um deles pelo seu vídeo/GIF, toque em “Trocar pelo meu” e cole o link (ou envie da galeria): o seu prevalece, e excluir o seu traz o GIF padrão de volta.</p>`;
+  if(!list.length) return html+`<p class="muted">Nenhum GIF padrão encontrado.</p>`+GIF_CREDIT_HTML;
+  let grupoAtual=null;
+  list.forEach(x=>{
+    if(x.group!==grupoAtual){ grupoAtual=x.group; html+=`<h3 class="lib-group">${esc(grupoAtual)}</h3>`; }
+    const meu=libraryEntryFor(x.name);
+    html+=`<div class="list-item lib-item" data-lib-gif="${esc(x.slug)}">
+      ${exerciseThumbHtml({name:x.name,video:""})}
+      <div class="lib-main"><strong>${esc(x.name)}</strong> <span class="muted">${meu?"· substituído pelo seu vídeo/GIF":"· GIF padrão"}</span><br>
+      <details class="more video-details" ${GIF_DETAILS_TOGGLE}><summary>🎞️ Ver GIF</summary>${gifAnimHtml(x,x.name,true)}</details></div>
+      <span class="row lib-actions"><button class="btn small" data-lib-gif-trocar="${esc(x.name)}" data-lib-gif-grupo="${esc(x.group)}">Trocar pelo meu</button></span></div>`;
+  });
+  return html+GIF_CREDIT_HTML;
+}
 function bibliotecaListaHtml(){
   const list=bibliotecaFiltrada();
-  if(!list.length) return `<p class="muted">${videoLibrary().length?"Nada encontrado.":"Biblioteca vazia."}</p>`;
+  if(!list.length) return `<p class="muted">${videoLibrary().length?"Nada encontrado nos seus vídeos.":"Você ainda não cadastrou vídeo/GIF seu — os GIFs padrão abaixo já funcionam."}</p>`;
   let html="", grupoAtual=null;
   list.forEach(x=>{
     if(x.group!==grupoAtual){ grupoAtual=x.group; html+=`<h3 class="lib-group">${esc(grupoAtual||"Outro")}</h3>`; }
     html+=`<div class="list-item lib-item">
       <div class="lib-main"><strong>${esc(x.name)}</strong>${x.syncState==="erro"?` <span class="sync-warn">⚠️ só neste aparelho</span>`:x.syncState==="pendente"?` <span class="muted">💾 pendente</span>`:""}<br>
-      ${isDirectVideo(x.video)
+      ${isGifImageUrl(x.video)
+        ? `<details class="more video-details"><summary>🎞️ Ver seu GIF</summary><img class="gif-custom" loading="lazy" decoding="async" src="${esc(safeHttpUrl(x.video))}" alt="GIF de execução de ${esc(x.name)}"></details>`
+        : isDirectVideo(x.video)
         ? `<details class="more video-details"><summary>▶️ ${isGalleryVideo(x.video)?"Assistir vídeo da galeria":"Assistir vídeo"}</summary>${directVideoTag(x.video)}</details>`
         : `<a class="video-link" href="${esc(safeHttpUrl(x.video))}" target="_blank" rel="noopener">▶️ Assistir vídeo</a>`}</div>
       <span class="row lib-actions">
@@ -5816,13 +5995,13 @@ function bibliotecaListaHtml(){
 }
 function viewBiblioteca(){
   const editando=bibliotecaEditId?videoLibrary().find(x=>x.id===bibliotecaEditId):null;
-  return maisBackHtml()+`<div class="card"><h2>📚 Biblioteca de vídeos</h2>
-  <p class="muted">Cadastre uma vez — o vídeo entra sozinho ao montar ou substituir.</p>
+  return maisBackHtml()+`<div class="card"><h2>📚 Biblioteca de vídeos e GIFs</h2>
+  <p class="muted">Cadastre uma vez — seu vídeo/GIF entra sozinho ao montar ou substituir e prevalece sobre o GIF padrão.</p>
   ${videoLibrarySyncError?`<p class="msg err">${esc(videoLibrarySyncError)}</p>`:""}
   <div class="lib-form">
     <label>Exercício<input id="libName" placeholder="Ex.: Elevação pélvica" value="${esc(editando?editando.name:"")}"></label>
     <label>Grupamento<select id="libGroup">${GROUPS.map(g=>`<option value="${esc(g)}" ${editando&&editando.group===g?"selected":""}>${esc(g)}</option>`).join("")}</select></label>
-    <label>Link do vídeo<input id="libVideo" type="url" inputmode="url" placeholder="Cole o link (YouTube, Instagram ou MP4)" value="${esc(editando?editando.video:"")}"></label>
+    <label>Link do vídeo ou GIF<input id="libVideo" type="url" inputmode="url" placeholder="Cole o link (YouTube, Instagram, MP4 ou GIF)" value="${esc(editando?editando.video:"")}"></label>
     <div class="row">
       <button class="btn primary" id="libSave">${editando?"💾 Salvar alterações":"➕ Adicionar à biblioteca"}</button>
       ${editando?`<button class="btn" id="libCancel">Cancelar</button>`:""}
@@ -5842,12 +6021,22 @@ function viewBiblioteca(){
     <select id="libGroupFilter" aria-label="Filtrar por grupamento"><option value="">Todos os grupamentos</option>${GROUPS.map(g=>`<option value="${esc(g)}" ${bibliotecaGrupo===g?"selected":""}>${esc(g)}</option>`).join("")}</select>
   </div>
   <div id="libList">${bibliotecaListaHtml()}</div>
+  <div id="libGifList">${bibliotecaGifsHtml()}</div>
   </div>`;
 }
 function bindBiblioteca(){
   bindMaisBack();
-  const refreshList=()=>{ const el=$("#libList"); if(el){ el.innerHTML=bibliotecaListaHtml(); bindLibItems(); } };
+  const refreshList=()=>{ const el=$("#libList"); if(el){ el.innerHTML=bibliotecaListaHtml(); } const g=$("#libGifList"); if(g){ g.innerHTML=bibliotecaGifsHtml(); } bindLibItems(); };
   const bindLibItems=()=>{
+    document.querySelectorAll("[data-lib-gif-trocar]").forEach(b=>b.onclick=()=>{
+      bibliotecaEditId=null;
+      const n=$("#libName"), g=$("#libGroup"), v=$("#libVideo");
+      if(n) n.value=b.dataset.libGifTrocar;
+      if(g) g.value=b.dataset.libGifGrupo;
+      if(v){ v.value=""; v.focus(); }
+      window.scrollTo(0,0);
+      toast("Cole o link do seu vídeo/GIF de “"+b.dataset.libGifTrocar+"” e toque em Adicionar — ele passa a prevalecer sobre o GIF padrão.");
+    });
     document.querySelectorAll("[data-lib-edit]").forEach(b=>b.onclick=()=>{
       bibliotecaEditId=b.dataset.libEdit; render(); window.scrollTo(0,0);
       const n=$("#libName"); if(n) n.focus();
@@ -5926,7 +6115,7 @@ function bindBiblioteca(){
     if(url && !/^https?:\/\//i.test(url)) url="https://"+url;
     let ok=false;
     try{ const u=new URL(url); ok=(u.protocol==="http:"||u.protocol==="https:") && u.hostname.includes("."); }catch(e){}
-    if(!ok){ toast("Cole um link de vídeo válido (YouTube, Instagram ou MP4)."); ($("#libVideo")||{}).focus&&$("#libVideo").focus(); return; }
+    if(!ok){ toast("Cole um link válido de vídeo ou GIF (YouTube, Instagram, MP4 ou GIF)."); ($("#libVideo")||{}).focus&&$("#libVideo").focus(); return; }
     if(bibliotecaEditId){
       const x=videoLibrary().find(y=>y.id===bibliotecaEditId);
       let oldName="";
@@ -6436,7 +6625,7 @@ function planejamentoHtml(st){
     ${WEEKDAYS.map((w,i)=>`<tr><td>${w}</td><td>${esc(weekDayName(st,i))}</td></tr>`).join("")}</table></section>
   ${st.days.map(d=>`<section class="print-day"><h2>${esc(d.name)}${st.week.some(e=>dayForWeekEntry(st,e)===d)?" — "+WEEKDAYS.filter((w,wi)=>dayForWeekEntry(st,st.week[wi])===d).join(", "):""}</h2>
     <table><tr><th>Exercício</th><th class="pdf-col-group">Grupamento</th><th>Séries</th><th>Reps</th><th>Descanso</th><th>Método</th><th class="pdf-col-video">Vídeo</th></tr>
-    ${d.exercises.map(e=>{const v=safeHttpUrl(e.video);return `<tr><td>${esc(e.name)}</td><td class="pdf-col-group">${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td class="pdf-col-video">${v?`<a href="${esc(v)}" target="_blank" rel="noopener">▶ Vídeo</a>`:"sem link"}</td></tr>`;}).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
+    ${d.exercises.map(e=>{const v=safeHttpUrl(e.video);return `<tr><td>${esc(e.name)}</td><td class="pdf-col-group">${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td class="pdf-col-video">${v?`<a href="${esc(v)}" target="_blank" rel="noopener">${isGifImageUrl(v)?"🎞️ GIF":"▶ Vídeo"}</a>`:(defaultGifFor(e.name)?"🎞️ GIF no app":"sem link")}</td></tr>`;}).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
 }
 function pdfTexto(s){
   return String(s??"").replace(/[—–]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'")
@@ -6633,20 +6822,33 @@ function viewTreino(){
 }
 function videoLinkRow(e){
   const url=safeHttpUrl(e.video);
-  if(!url && !isTrainer()) return "";
-  const linkHtml=url
-    ? (isDirectVideo(url)
-        ? `<span class="video-link">▶️ ${isGalleryVideo(url)?"Vídeo da galeria":"Vídeo de execução"}</span>`
-        : `<a class="video-link" href="${esc(url)}" target="_blank" rel="noopener" title="Abrir vídeo de execução">▶️ Abrir vídeo</a>`)
-    : `<span class="video-link-empty">sem link</span>`;
-  return `<details class="more video-details"><summary>${url?"▶️ Vídeo de execução":"🔗 Vídeo (sem link)"}</summary>
+  const libUrl=url?"":safeHttpUrl(libraryVideoFor(e.name));
+  const meu=url||libUrl;
+  const gif=meu?null:defaultGifFor(e.name);
+  if(!meu && !gif && !isTrainer()) return "";
+  const linkHtml=meu
+    ? (isGifImageUrl(meu)
+        ? `<span class="video-link">🎞️ GIF de execução${libUrl?" (da biblioteca)":""}</span>`
+        : isDirectVideo(meu)
+        ? `<span class="video-link">▶️ ${isGalleryVideo(meu)?"Vídeo da galeria":"Vídeo de execução"}</span>`
+        : `<a class="video-link" href="${esc(meu)}" target="_blank" rel="noopener" title="Abrir vídeo de execução">▶️ Abrir vídeo</a>`)
+    : gif ? `<span class="video-link">🎞️ GIF padrão — toque para ver a máquina/movimento</span>`
+    : `<span class="video-link-empty">sem vídeo/GIF</span>`;
+  const summary=meu?(isGifImageUrl(meu)?"🎞️ GIF de execução":"▶️ Vídeo de execução")
+    : gif?"🎞️ GIF de execução":"🔗 Vídeo/GIF (sem link)";
+  const media=isGifImageUrl(meu)
+    ? `<img class="gif-custom" loading="lazy" decoding="async" src="${esc(meu)}" alt="GIF de execução de ${esc(e.name)}">`
+    : isDirectVideo(meu)?directVideoTag(meu)
+    : (meu&&/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)/.test(meu)?videoEmbed(meu)
+    : gif?gifAnimHtml(gif,e.name,true)+GIF_CREDIT_HTML:"");
+  return `<details class="more video-details" ${gif?GIF_DETAILS_TOGGLE:""}><summary>${summary}</summary>
     <div class="video-link-row">${linkHtml}
-    ${isTrainer()?`<span class="video-link-edit"><input type="url" inputmode="url" data-video-input value="${esc(url)}" placeholder="Cole o link do vídeo" aria-label="Link do vídeo de ${esc(e.name)}"><button class="btn small primary" data-save-video title="Salvar só o link">💾 Salvar link</button>${url?`<button class="btn small" data-save-library title="Salvar este exercício e vídeo na biblioteca reutilizável">📚 Biblioteca</button>`:""}</span>`:""}
-    </div>${isDirectVideo(url)?directVideoTag(url):(url&&/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)/.test(url)?videoEmbed(url):"")}</details>`;
+    ${isTrainer()?`<span class="video-link-edit"><input type="url" inputmode="url" data-video-input value="${esc(url)}" placeholder="${gif?"Cole seu vídeo/GIF para trocar o padrão":"Cole o link do vídeo ou GIF"}" aria-label="Link do vídeo ou GIF de ${esc(e.name)}"><button class="btn small primary" data-save-video title="Salvar só o link">💾 Salvar link</button>${url?`<button class="btn small" data-save-library title="Salvar este exercício e vídeo/GIF na biblioteca reutilizável">📚 Biblioteca</button>`:""}</span>`:""}
+    </div>${media}</details>`;
 }
 function planExerciseRow(st,day,e,i){
   return `<div class="ex plan-ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
-    <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
+    <div class="row ex-head">${exerciseThumbHtml(e)}<strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${esc(e.group)}${prescriptionMetaText(e)} · descanso ${e.rest}s</p>
     ${setsControlHtml(st,e)}
@@ -6699,7 +6901,7 @@ function exerciseCard(st,day,e,i){
   const todayLogs=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
   const allComments=commentsForExercise(st,e); const comments=allComments.slice(-3);
   return `<div class="ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
-    <div class="row ex-head"><strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
+    <div class="row ex-head">${exerciseThumbHtml(e)}<strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
     ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${prescriptionMetaText(e).replace(/^ · /,"")}${isTimed(e)?"":" · "}descanso ${e.rest}s${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
     ${setsControlHtml(st,e)}
@@ -6729,16 +6931,19 @@ function exerciseCard(st,day,e,i){
 
 /* ---------- Modo execução: um exercício por vez (estilo limpo) ---------- */
 function execVideoHtml(e){
-  const url=safeHttpUrl(e.video);
+  const url=safeHttpUrl(e.video) || safeHttpUrl(libraryVideoFor(e.name));
   const yt=url.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)([\w-]{6,})/);
   if(yt) return `<button class="exec-video" data-exec-video="${yt[1]}" aria-label="Assistir vídeo de execução de ${esc(e.name)}">
     <img loading="lazy" decoding="async" src="https://img.youtube.com/vi/${yt[1]}/hqdefault.jpg" alt="">
     <span class="exec-play">▶</span><span class="exec-video-label">Vídeo de execução</span></button>`;
+  if(isGifImageUrl(url)) return `<div class="exec-gif"><img loading="lazy" decoding="async" src="${esc(url)}" alt="GIF de execução de ${esc(e.name)}"></div>`;
   if(isDirectVideo(url)) return directVideoTag(url,"video exec-video-el","metadata");
   if(url) return `<a class="exec-video exec-video-link" href="${esc(url)}" target="_blank" rel="noopener">
     <span class="exec-play">▶</span><span class="exec-video-label">Assistir vídeo de execução</span></a>`;
+  const gif=defaultGifFor(e.name);
+  if(gif) return `<div class="exec-gif">${gifAnimHtml(gif,e.name,false)}<span class="exec-gif-label">🎞️ ${esc(e.name)}</span></div>`+GIF_CREDIT_HTML;
   return `<div class="exec-video exec-video-empty"><span class="exec-video-icon">🏋️</span>
-    <span class="exec-video-label">${esc(e.group)} · sem vídeo de execução</span></div>`;
+    <span class="exec-video-label">${esc(e.group)} · sem vídeo/GIF de execução</span></div>`;
 }
 /* Cronômetro do exercício por tempo: contagem regressiva grande na execução,
    iniciar/pausar/zerar, apito+vibração ao terminar. Estado fora do render
@@ -6909,7 +7114,7 @@ async function editarExercicioPrompt(st,e){
   const reps=duration>0?"tempo":prompt("Faixa de repetições (ex.: 8-12):",e.reps==="tempo"?"8-12":e.reps); if(reps===null) return;
   const restRaw=prompt("Descanso (segundos):",e.rest); if(restRaw===null) return;
   const method=prompt("Técnica avançada (método) ("+METHODS.join(", ")+"):",e.method); if(method===null) return;
-  const video=prompt("Link do vídeo de execução (YouTube/Instagram/MP4):",e.video||libraryVideoFor(name.trim())); if(video===null) return;
+  const video=prompt("Link do vídeo ou GIF de execução (YouTube/Instagram/MP4/GIF):",e.video||libraryVideoFor(name.trim())); if(video===null) return;
   e.name=name.trim();
   e.group=GROUPS.includes(group.trim())?group.trim():(group.trim()||e.group);
   e.duration=duration;
@@ -7080,8 +7285,9 @@ function bindExecucao(st,day){
         const videoBiblioteca=libraryVideoFor(novoNome);
         let notaVideo="";
         if(keepVideo.checked && e.video){ notaVideo=" Vídeo atual mantido."; }
-        else if(videoBiblioteca){ e.video=videoBiblioteca; notaVideo=" ▶ Vídeo da biblioteca entrou sozinho."; }
-        else if(novoNome!==antigo && e.video){ e.video=""; notaVideo=" Sem vídeo na biblioteca: cole o link do novo exercício."; }
+        else if(videoBiblioteca){ e.video=videoBiblioteca; notaVideo=" ▶ Vídeo/GIF da biblioteca entrou sozinho."; }
+        else if(novoNome!==antigo && e.video){ e.video=""; notaVideo=defaultGifFor(novoNome)?" 🎞️ GIF padrão do novo exercício entrou sozinho.":" Sem vídeo/GIF na biblioteca: cole o link do novo exercício."; }
+        else if(novoNome!==antigo && defaultGifFor(novoNome)){ notaVideo=" 🎞️ GIF padrão entrou sozinho."; }
         save(); render();
         syncSoon(st,"⇄ "+antigo+" → "+novoNome+" ✓"+notaVideo);
       };
@@ -7183,7 +7389,7 @@ function bindTreino(){
     const reps=duration>0?"tempo":prompt("Faixa de repetições (ex.: 8-12):","8-12"); if(reps===null) return;
     const restRaw=prompt("Descanso (segundos):","90"); if(restRaw===null) return;
     const method=prompt("Método ("+METHODS.join(", ")+")","Séries fixas"); if(method===null) return;
-    const video=prompt("Link do vídeo de execução (YouTube/Instagram/MP4) — pode deixar vazio:",libraryVideoFor(name.trim())); if(video===null) return;
+    const video=prompt("Link do vídeo ou GIF de execução (YouTube/Instagram/MP4/GIF) — pode deixar vazio:",libraryVideoFor(name.trim())); if(video===null) return;
     const novo=ex(name.trim(),GROUPS.includes(group.trim())?group.trim():(group.trim()||"Outro"));
     novo.duration=duration;
     novo.sets=Math.max(1,Math.min(20,parseInt(setsRaw)||(duration>0?1:3)));
@@ -7311,7 +7517,7 @@ function bindTreino(){
         if(url){
           let ok=false;
           try{ const u=new URL(url); ok=(u.protocol==="http:"||u.protocol==="https:") && u.hostname.includes("."); }catch(err){}
-          if(!ok){ toast("Link inválido — cole um link completo (YouTube, Instagram ou MP4)."); inp.focus(); return; }
+          if(!ok){ toast("Link inválido — cole um link completo (YouTube, Instagram, MP4 ou GIF)."); inp.focus(); return; }
         }
         if(url===(e.video||"")){ toast(url?"Esse já é o link atual ✓":"Este exercício já está sem link."); return; }
         e.video=url; save(); render();
@@ -7394,8 +7600,9 @@ function bindTreino(){
         const videoBiblioteca=libraryVideoFor(novoNome);
         let notaVideo="";
         if(keepVideo.checked && e.video){ notaVideo=" Vídeo atual mantido."; }
-        else if(videoBiblioteca){ e.video=videoBiblioteca; notaVideo=" ▶ Vídeo da biblioteca entrou sozinho."; }
-        else if(novoNome!==antigo && e.video){ e.video=""; notaVideo=" Sem vídeo na biblioteca: cole o link do novo exercício."; }
+        else if(videoBiblioteca){ e.video=videoBiblioteca; notaVideo=" ▶ Vídeo/GIF da biblioteca entrou sozinho."; }
+        else if(novoNome!==antigo && e.video){ e.video=""; notaVideo=defaultGifFor(novoNome)?" 🎞️ GIF padrão do novo exercício entrou sozinho.":" Sem vídeo/GIF na biblioteca: cole o link do novo exercício."; }
+        else if(novoNome!==antigo && defaultGifFor(novoNome)){ notaVideo=" 🎞️ GIF padrão entrou sozinho."; }
         save(); render();
         syncSoon(st,"⇄ "+antigo+" → "+novoNome+" ✓"+notaVideo);
       };
@@ -7596,27 +7803,32 @@ function bindChat(){
   refreshChat(st,false,true).then(changed=>{ detectNewEvents(); if(changed && currentTab==="chat" && renderBackground()) scrollChatBottom(); });
 }
 
-/* Evolução corporal: só avaliações. Peso, % de gordura e cintura vêm
-   da Avaliação (Pollock/antropometria), não do check-in. */
+/* Evolução corporal: peso/%/massas vêm da Avaliação. A cintura vem do
+   perímetro da avaliação (circ.cintura, em qualquer formato já salvo)
+   e, só para não perder medida antiga, do waist do check-in de antes
+   das medidas saírem do check-in — avaliação do mesmo dia prevalece. */
 function bodySeries(st){
-  const pts=[];
-  assessmentsOf(st).forEach(x=>pts.push({date:x.date, weight:x.weight, bodyFat:x.bodyFat,
-    leanMass:x.leanMass, fatMass:x.fatMass, waist:x.circ?x.circ.cintura:null}));
-  return pts.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
-}
-function evolutionSummaryHtml(st){
-  const list=assessmentsOf(st);
-  const last=list[list.length-1];
-  if(!last) return isTrainer()?"":`<div class="eval-summary"><p class="muted">Sua avaliação aparece aqui após o Ruan registrar.</p></div>`;
-  const prev=list[list.length-2];
-  const dFat=prev&&last.bodyFat!=null&&prev.bodyFat!=null?last.bodyFat-prev.bodyFat:null;
-  return `<div class="eval-summary">
-    <div class="grid">
-      <div class="kpi"><b>${last.bodyFat!=null?fmt1(last.bodyFat)+"%":"-"}</b>% de gordura${dFat!=null?fmtDelta(dFat," p.p."):""}</div>
-      <div class="kpi"><b>${last.leanMass!=null?fmt1(last.leanMass)+" kg":"-"}</b>massa magra</div>
-      <div class="kpi"><b>${last.weight?fmt1(last.weight)+" kg":"-"}</b>peso · ${dataBR(last.date)}</div>
-    </div>
-    </div>`;
+  const porData=new Map();
+  const ponto=date=>{
+    const d=String(date||"").slice(0,10);
+    if(!validISODate(d)) return null;
+    if(!porData.has(d)) porData.set(d,{date:d,weight:null,bodyFat:null,leanMass:null,fatMass:null,waist:null});
+    return porData.get(d);
+  };
+  assessmentsOf(st).forEach(x=>{
+    const p=ponto(x.date); if(!p) return;
+    const positivo=v=>{ const n=numeroMedida(v); return (n!==null&&n>0)?n:null; };
+    p.weight=positivo(x.weight); p.bodyFat=positivo(x.bodyFat);
+    p.leanMass=positivo(x.leanMass); p.fatMass=positivo(x.fatMass);
+    p.waist=cinturaDaAvaliacao(x);
+  });
+  (DB.checkins||[]).filter(c=>c.studentId===st.id||(c.studentCode&&st.code&&c.studentCode===st.code))
+    .forEach(c=>{
+      const n=numeroMedida(c.waist!==undefined?c.waist:c.waist_cm);
+      if(n===null||n<10||n>300) return;
+      const p=ponto(c.date); if(p&&p.waist===null) p.waist=n;
+    });
+  return [...porData.values()].sort((a,b)=>a.date.localeCompare(b.date));
 }
 const BODY_METRICS=[
   ["weight","Peso","Peso (kg)"," kg"],
@@ -7628,17 +7840,23 @@ const BODY_METRICS=[
 function bodyChartsHtml(st){
   const pts=bodySeries(st);
   const serie=(key)=>pts.filter(x=>x[key]!=null&&x[key]!=="");
-  const available=BODY_METRICS.filter(([key])=>serie(key).length>0);
-  if(!available.length){
-    return `<div class="card" id="bodyEvolutionCard"><h2>📈 Evolução corporal</h2><p class="muted">O gráfico de peso, % de gordura, massa magra/gorda e cintura aparece aqui após as avaliações.</p></div>`;
-  }
-  if(!available.some(([key])=>key===bodyMetric)) bodyMetric=available[0][0];
-  const [key,label,title,unit]=available.find(([k])=>k===bodyMetric);
+  if(!BODY_METRICS.some(([k])=>k===bodyMetric)) bodyMetric="weight";
+  const [key,label,title,unit]=BODY_METRICS.find(([k])=>k===bodyMetric);
   const d=serie(key), first=d[0], last=d[d.length-1];
-  const btns=`<div class="evo-metric-btns" role="group" aria-label="Medida do gráfico corporal">${BODY_METRICS.map(([k,l])=>{
-    const tem=serie(k).length>0;
-    return `<button type="button" class="evo-metric-btn${bodyMetric===k?" active":""}" data-body-metric="${k}" aria-pressed="${bodyMetric===k}" ${tem?"":"disabled"}>${l}</button>`;
-  }).join("")}</div>`;
+  /* Botão nunca desabilitado: sem dado, o toque mostra o estado vazio
+     honesto (antes "Cintura" parecia quebrado: botão morto, sem aviso). */
+  const btns=`<div class="evo-metric-btns" role="group" aria-label="Medida do gráfico corporal">${BODY_METRICS.map(([k,l])=>
+    `<button type="button" class="evo-metric-btn${bodyMetric===k?" active":""}" data-body-metric="${k}" aria-pressed="${bodyMetric===k}">${l}</button>`
+  ).join("")}</div>`;
+  if(!d.length){
+    const vazio=key==="waist"
+      ? "Sem medida de cintura ainda. Registre em Avaliação → Perímetros (cm) → Cintura e ela aparece aqui."
+      : "Sem "+label.toLowerCase()+" registrado ainda. O gráfico aparece aqui após as avaliações.";
+    return `<div class="card" id="bodyEvolutionCard"><h2>📈 Evolução corporal</h2>
+    <div class="evo-head"><div><h3 class="evo-metric-title">${title}</h3></div></div>
+    <div class="evo-empty">📈<p>${vazio}</p></div>
+    ${btns}</div>`;
+  }
   return `<div class="card" id="bodyEvolutionCard"><h2>📈 Evolução corporal</h2>
     <div class="evo-head"><div><h3 class="evo-metric-title">${title}</h3></div></div>
     <canvas class="chart" id="chartCorporal"></canvas>
@@ -7905,21 +8123,19 @@ function weeklyVolumeHtml(st){
   return `<div class="card weekly-volume" id="weeklyVolumeCard">
     <h2>📊 Volume da semana</h2>
     <p class="muted">${esc(d.range.label)} · seg a dom · realizado / prescrito</p>
-    <div class="weekly-kpis">
-      <div class="kpi"><b>${fmt2(d.totalVolumeLoad)} kg</b>volume load da semana</div>
-      <div class="kpi"><b>${d.totalSets}/${d.totalPrescribedSets} série(s)</b>volume semanal · ${d.totalReps} reps</div>
-      ${d.totalMinutes?`<div class="kpi"><b>⏱️ ${fmt1(d.totalMinutes)} min</b>tempo aeróbico na semana</div>`:""}
-    </div>
-    <h3>Por grupamento</h3>
-    ${groupRows}
-    <h3>Por exercício</h3>
-    ${exerciseRows}
+    <p class="muted weekly-total">Total: <strong>${fmt2(d.totalVolumeLoad)} kg</strong> · ${d.totalSets}/${d.totalPrescribedSets} série(s) · ${d.totalReps} reps${d.totalMinutes?" · ⏱️ "+fmt1(d.totalMinutes)+" min":""}</p>
+    <div class="section-head"><h3>Por grupamento</h3>
+    <button type="button" class="btn small collapse-toggle" id="toggleGroupList" aria-expanded="${!grupamentoMinimizado}" aria-controls="weeklyGroupWrap">${grupamentoMinimizado?"▾ Expandir":"▴ Minimizar"}</button></div>
+    <div id="weeklyGroupWrap" ${grupamentoMinimizado?'class="hidden"':""}>
+    ${groupRows}</div>
+    <details class="section weekly-exercises"><summary>Por exercício (${d.exercises.length})</summary>
+    ${exerciseRows}</details>
     <details class="section"><summary>Volume load por semana (histórico)</summary>
       <canvas class="chart" id="chartWeek"></canvas></details>
   </div>`;
 }
 
-function exerciseProgressHtml(st,ex,selOpt){
+function exerciseProgressHtml(st,ex,selOpt,opts){
   const name=typeof ex==="string"?ex:ex.name;
   const opt=selOpt||exerciseOptionsFor(st).find(o=>exKey(o.name)===exKey(name))||{name,timed:!!(ex&&isTimed(ex)),duration:ex?durationOf(ex):0};
   const timed=!!opt.timed;
@@ -7933,7 +8149,7 @@ function exerciseProgressHtml(st,ex,selOpt){
   const head=`<div class="evo-head"><div><h3 class="evo-metric-title">${cfg.title}</h3></div>${periodSel}</div>`;
   const metricKeys=timed?["tempo"]:["volume","maximo","minimo"];
   const metricBtns=`<div class="evo-metric-btns" role="group" aria-label="Métrica do gráfico">${metricKeys.map(k=>`<button type="button" class="evo-metric-btn${evoMetric===k?" active":""}" data-evo-metric="${k}" aria-pressed="${evoMetric===k}">${EVO_METRICS[k].label}</button>`).join("")}</div>`;
-  const weekHtml=exerciseWeekHtml(st,name,opt,timed);
+  const weekHtml=(opts&&opts.semSemana)?"":exerciseWeekHtml(st,name,opt,timed); // na Evolução o volume da semana já tem card próprio
   if(!serieAll.length) return `<div class="evo-progress" data-evo-progress="${esc(name)}">${head}${weekHtml}
     <div class="evo-empty">📈<p>Sem registros de ${esc(name)} ainda.</p></div>${metricBtns}</div>`;
   const serie=evoFiltered(serieAll);
@@ -7983,18 +8199,15 @@ function exerciseEvolutionHtml(st){
   const select=`<label class="evo-select">Exercício<select id="evoExerciseSel" aria-label="Escolher exercício para ver a evolução">
     ${opts.map(o=>`<option value="${esc(o.name)}" ${exKey(o.name)===exKey(sel.name)?"selected":""}>${esc(o.name)}${o.group?" · "+esc(o.group):""}${o.logs?"":" · sem registros"}</option>`).join("")}
   </select></label>`;
-  if(!serieAll.length) return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>${select}${exerciseProgressHtml(st,sel.name,sel)}</div>`;
+  if(!serieAll.length) return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>${select}${exerciseProgressHtml(st,sel.name,sel,{semSemana:true})}</div>`;
   const serie=evoFiltered(serieAll);
   if(timed) evoMetric="tempo"; else if(evoMetric==="tempo"||evoMetric==="medio") evoMetric="volume";
   const cfg=EVO_METRICS[evoMetric];
   const firstVal=cfg.value(serie[0]), lastVal=cfg.value(serie[serie.length-1]);
   const delta=firstVal>0?((lastVal-firstVal)/firstVal*100):null;
   return `<div class="card" id="exEvolutionCard"><h2>📈 Evolução por exercício</h2>${select}
-    <div class="evo-summary">
-      <div class="kpi"><b>${delta===null||serie.length<2?"—":(delta>=0?"+":"")+fmt1(delta)+"%"}</b>evolução no período</div>
-      <div class="kpi"><b>${serie.length}</b>treino(s) no período</div>
-    </div>
-    ${exerciseProgressHtml(st,sel.name,sel)}
+    <p class="muted evo-delta">${delta===null||serie.length<2?"":(delta>=0?"+":"")+fmt1(delta)+"% no período · "}${serie.length} treino(s)</p>
+    ${exerciseProgressHtml(st,sel.name,sel,{semSemana:true})}
     <details class="section"><summary>Histórico de ${esc(sel.name)}</summary>
     ${serieAll.slice().reverse().slice(0,14).map(d=>`<div class="list-item"><span>${dataBR(d.date)} — ${d.sets} ${timed?"bloco(s)":"série(s)"}${timed?"":" · "+d.reps+" reps"}</span><span class="muted">${timed?"⏱️ "+fmt2(d.minutes)+" min":"volume "+fmt2(d.volume)+" kg · máx "+fmt2(d.maxLoad)+" kg"}</span></div>`).join("")}
     </details></div>`;
@@ -8032,7 +8245,8 @@ function weekKey(dateStr){ if(!validISODate(String(dateStr||"").slice(0,10))) re
 function viewProgresso(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const sessions=DB.sessions.filter(s=>s.studentId===st.id);
-  return studentPicker()+profileShortcuts(st,"progresso")+evolutionSummaryHtml(st)+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+bodyChartsHtml(st)+`
+  /* Evolução enxuta (atualizar=26): sem faixa de KPIs corporais — peso/%/massas/cintura já estão no gráfico corporal; sem "esta semana" duplicado dentro do exercício. */
+  return studentPicker()+profileShortcuts(st,"progresso")+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+bodyChartsHtml(st)+`
   <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${dataBR2(s.date)} — ${esc(s.dayName)}</span><span class="muted">${esc(commentWithoutEffort(s.comment||""))}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`
   +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2></div>${viewAvaliacao({embedded:true})}</div>`:"");
 }
@@ -8066,8 +8280,16 @@ function drawCharts(){
   const pts=bodySeries(st);
   const dBody=pts.filter(x=>x[bodyMetric]!=null&&x[bodyMetric]!=="");
   if(dBody.length) lineChart($("#chartCorporal"), dBody.map(x=>dataBR(x.date).slice(0,5)), dBody.map(x=>Math.round(x[bodyMetric]*10)/10));
+  const toggleGrupos=$("#toggleGroupList");
+  if(toggleGrupos) toggleGrupos.onclick=()=>{
+    grupamentoMinimizado=!grupamentoMinimizado;
+    guardarMinimizado("metodoRgrupamentoMinimizado",grupamentoMinimizado);
+    const wrap=$("#weeklyGroupWrap");
+    if(wrap) wrap.classList.toggle("hidden",grupamentoMinimizado);
+    toggleGrupos.textContent=grupamentoMinimizado?"▾ Expandir":"▴ Minimizar";
+    toggleGrupos.setAttribute("aria-expanded",String(!grupamentoMinimizado));
+  };
   document.querySelectorAll("[data-body-metric]").forEach(b=>b.onclick=()=>{
-    if(b.disabled) return;
     bodyMetric=b.dataset.bodyMetric;
     const card=document.querySelector("#bodyEvolutionCard");
     const top=card?card.getBoundingClientRect().top:null;
@@ -8183,7 +8405,7 @@ function pollockCalc(protocol, sex, age, folds){
   return {sum:S, density:dc, bodyFat};
 }
 function assessmentsOf(st){
-  return (DB.assessments||[]).filter(x=>x.studentId===st.id)
+  return (DB.assessments||[]).filter(x=>x.studentId===st.id||(x.studentCode&&st.code&&x.studentCode===st.code))
     .slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.createdAt||"").localeCompare(String(b.createdAt||"")));
 }
 const fmt1=v=>(v===null||v===undefined||v===""||isNaN(+v))?"-":(+v).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1});
@@ -8322,7 +8544,7 @@ async function refreshStudentAssessments(st){
 function assessmentFromRemote(r, localStudentId){
   return {id:r.id, remoteId:r.id, clientId:r.client_id||"", studentId:localStudentId, studentCode:"", date:r.assessed_at,
     protocol:r.protocol, sex:r.sex, age:r.age, weight:r.weight_kg!=null?+r.weight_kg:null,
-    height:r.height_cm!=null?+r.height_cm:null, folds:r.skinfolds||{}, circ:r.circumferences||{},
+    height:r.height_cm!=null?+r.height_cm:null, folds:r.skinfolds||{}, circ:circNormalizado(r),
     density:r.density!=null?+r.density:null, bodyFat:r.body_fat_pct!=null?+r.body_fat_pct:null,
     fatMass:r.fat_mass_kg!=null?+r.fat_mass_kg:null, leanMass:r.lean_mass_kg!=null?+r.lean_mass_kg:null,
     notes:r.notes||"", createdAt:r.created_at||"", syncState:"ok"};
