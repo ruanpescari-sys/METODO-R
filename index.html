@@ -651,14 +651,14 @@ table{display:block;overflow-x:auto;max-width:100%}
 .weekly-total{margin:2px 0 4px}.weekly-total strong{color:var(--gold)}
 .evo-delta{margin:6px 0 0}
 
-/* atualizar=27: GIFs padrão leves (thumbnail 1 quadro; loop só ao abrir) */
-.ex-thumb{flex:0 0 auto;width:56px;height:56px;border-radius:12px;overflow:hidden;background:#0a1728;border:1px solid var(--line);display:grid;place-items:center}
+/* atualizar=29: GIF RODANDO via JS (troca de quadros), miniatura e
+   grande; sem animação CSS para o "reduzir movimento" não congelar.
+   Só anima o visível (IntersectionObserver no app.js). */
+.ex-thumb{flex:0 0 auto;width:56px;height:56px;border-radius:12px;overflow:hidden;background:#0a1728;border:1px solid var(--line);display:grid;place-items:center;cursor:pointer}
 .ex-thumb img{width:100%;height:100%;object-fit:contain}
 .gif-anim{position:relative;display:block;width:min(320px,100%);aspect-ratio:1;margin:8px auto;background:#0a1728;border:1px solid var(--line);border-radius:16px;overflow:hidden}
-.gif-anim img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;animation:gifLoop 1.8s linear infinite}
-.gif-anim img:nth-child(2){animation-delay:.6s}
-.gif-anim img:nth-child(3){animation-delay:1.2s}
-@keyframes gifLoop{0%{opacity:1}33.3%{opacity:1}33.4%{opacity:0}100%{opacity:0}}
+.gif-anim img{display:block;width:100%;height:100%;object-fit:contain}
+.video-embed{min-height:420px}
 .gif-custom{display:block;width:min(320px,100%);margin:8px auto;border-radius:16px;border:1px solid var(--line);background:#0a1728}
 .gif-credit{font-size:.78rem;text-align:center;margin:4px 0 8px}
 .gif-credit a{color:var(--gold)}
@@ -668,7 +668,6 @@ table{display:block;overflow-x:auto;max-width:100%}
 .exec-gif-label{display:block;text-align:center;font-weight:800;margin-top:6px}
 .lib-gifs-title{margin:22px 0 4px;color:var(--gold)}
 .lib-item .ex-thumb{margin-right:10px}
-@media (prefers-reduced-motion: reduce){.gif-anim img{animation:none;opacity:0}.gif-anim img:first-child{opacity:1}}
 </style>
 </head>
 <body>
@@ -790,7 +789,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=28 PACOTE ÚNICO (tudo do atualizar=27 — GIF/vídeo em todos os exercícios dos alunos: casamento de nome tolerante a variação real, catálogo ampliado auditado e quadros .png que o CDN realmente serve — JUNTO com tudo do atualizar=26 — alunos em ordem alfabética com aba para minimizar ao lado; Evolução por grupamento só com minimizar, sem mudar a ordem; cintura da Evolução corporal lê perímetro da avaliação em qualquer formato salvo e o botão nunca fica morto; Evolução enxuta sem KPI duplicado e com seção secundária recolhida, sem perder dado — JUNTO com GIFs de execução dos exercícios já prescritos aos alunos, cadastrados na biblioteca de mídia e reutilizáveis ao montar treinos; um upload só)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=29 (GIF RODANDO de verdade: loop JS trocando os 3 quadros na miniatura da lista, na prescrição, na execução e na biblioteca — sem depender de animação CSS, que o “reduzir movimento” do iPhone congela; só anima o que está visível na tela, leve/lazy; tocar na miniatura ou no GIF/vídeo abre e roda INLINE na mesma tela/aba, sem abrir outra aba/janela — JUNTO com tudo do atualizar=28: GIF em todos os exercícios dos alunos, casamento tolerante a variação real, catálogo auditado, quadros .png no CDN, alunos A–Z minimizar, cintura e Evolução enxuta; um upload só, sem SQL)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -1353,7 +1352,7 @@ function libraryVideoFor(name){
   }
   return exata ? (exata.video||"") : "";
 }
-/* ---------- GIFs padrão de execução (atualizar=28) ----------
+/* ---------- GIFs padrão de execução (atualizar=29) ----------
    TODOS os exercícios dos alunos: modelos BASE + Full Body Misto 4x +
    biblioteca de exercícios do app (EXERCISE_LIBRARY) + variações reais
    prováveis de nome. Fonte: Workout Guide, de Bryl Lim (arte derivada
@@ -1366,9 +1365,17 @@ function libraryVideoFor(name){
    .svg do 27 retornava 404 no CDN e o GIF sumia) e dois slugs estavam
    errados (remada baixa é "seated-row"; desenvolvimento com halteres
    é "seated-dumbbell-press") — slugs conferidos no manifest.json do
-   pacote 1.0.0. Leve: lista mostra 1 quadro (thumbnail, loading=lazy);
-   os 3 quadros do loop só carregam ao abrir o GIF/execução
-   (data-src + ontoggle), sem preload.
+   pacote 1.0.0. atualizar=29 corrige "os GIFs não estão rodando": no
+   28 a miniatura da lista era 1 quadro ESTÁTICO por desenho e o loop
+   grande era animação CSS — que o "reduzir movimento" do iPhone
+   (prefers-reduced-motion) congela no 1º quadro. Agora o loop é JS
+   trocando o src dos 3 quadros a cada 600ms: miniatura da lista/
+   prescrição/biblioteca já roda, e o GIF grande roda na prescrição
+   (ao abrir), na execução e na biblioteca. Leve: IntersectionObserver
+   só carrega/anima o que está visível (quadros fora da tela não
+   carregam; pausa fora da tela e com o app em segundo plano), sem
+   preload pesado. Tocar na miniatura abre o GIF grande INLINE na
+   mesma tela; nenhum GIF/vídeo de exercício abre outra aba/janela.
    Casamento tolerante à variação real do nome: acento, caixa,
    numeração ("2. Remada..."), pontuação, ordem das palavras,
    sinônimos e qualificadores conhecidos (aliases abaixo). Na dúvida
@@ -1488,23 +1495,115 @@ function defaultGifFor(name){
   return GIF_BY_KEY.get(k) || null;
 }
 function isGifImageUrl(url){ return /\.(gif|webp|png|jpe?g|svg)($|\?)/i.test(String(url||"")); }
-const GIF_CREDIT_HTML=`<p class="muted gif-credit">GIF: ilustrações de <a href="https://github.com/bryllim/workout-guide" target="_blank" rel="noopener">Bryl Lim (Workout Guide)</a>, arte derivada de <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>, licença <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>`;
-/* Thumbnail leve da lista: 1 quadro só, lazy. Vídeo do treinador
-   prevalece (sem thumbnail); GIF/link de imagem dele vira thumbnail. */
+const GIF_CREDIT_HTML=`<p class="muted gif-credit">GIF: ilustrações de Bryl Lim (Workout Guide), arte derivada de Everkinetic, licença CC BY-SA 4.0.</p>`;
+/* Miniatura da lista RODANDO (atualizar=29): começa no quadro 2
+   (posição do meio, mais reconhecível) e o motor abaixo troca os
+   quadros 1→2→3 em loop quando ela está visível. Vídeo do treinador
+   prevalece (sem miniatura); GIF/link de imagem dele vira miniatura
+   (GIF de verdade anima sozinho). Tocar na miniatura abre o GIF/
+   vídeo grande inline na mesma tela (ver initGifAnimations). */
 function exerciseThumbHtml(e){
   const url=safeHttpUrl(e.video) || safeHttpUrl(libraryVideoFor(e.name));
   if(url) return isGifImageUrl(url)
-    ? `<span class="ex-thumb"><img loading="lazy" decoding="async" src="${esc(url)}" alt="" onerror="this.parentNode.remove()"></span>` : "";
+    ? `<span class="ex-thumb" title="Toque para ver o GIF aqui"><img loading="lazy" decoding="async" src="${esc(url)}" alt="" onerror="this.parentNode.remove()"></span>` : "";
   const g=defaultGifFor(e.name); if(!g) return "";
-  return `<span class="ex-thumb" data-gif-thumb="${esc(g.slug)}"><img loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-2.png" alt="" onerror="this.parentNode.remove()"></span>`;
+  return `<span class="ex-thumb" data-gif-thumb="${esc(g.slug)}" data-gif-frame="2" title="Toque para ver o GIF aqui"><img loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-2.png" alt="" onerror="this.parentNode.remove()"></span>`;
 }
-/* Loop tipo GIF (3 quadros). defer=true: quadros só carregam quando o
-   <details> abre (ontoggle troca data-src por src). */
+/* GIF grande: 1 img só, o motor troca o quadro. defer=true (dentro do
+   <details> fechado): nasce sem src — nada carrega até abrir e ficar
+   visível; defer=false (execução): já entra com o quadro 1. */
 function gifAnimHtml(g,name,defer){
-  const imgs=[1,2,3].map(n=>`<img ${defer?`data-src="${GIF_CDN}${g.slug}/frame-${n}.png"`:`loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-${n}.png"`} alt="" onerror="var p=this.closest('.gif-anim');if(p)p.remove()">`).join("");
-  return `<span class="gif-anim" data-gif-anim="${esc(g.slug)}" role="img" aria-label="GIF de execução de ${esc(name||g.name)}">${imgs}</span>`;
+  const src=defer?"":` loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-1.png"`;
+  return `<span class="gif-anim" data-gif-anim="${esc(g.slug)}" data-gif-frame="1" role="img" aria-label="GIF de execução de ${esc(name||g.name)}"><img${src} alt="" onerror="var p=this.closest('.gif-anim');if(p)p.remove()"></span>`;
 }
-const GIF_DETAILS_TOGGLE=`ontoggle="if(this.open)this.querySelectorAll('img[data-src]').forEach(function(i){i.src=i.dataset.src;i.removeAttribute('data-src')})"`;
+/* ---------- Motor do loop do GIF (atualizar=29) ----------
+   JS troca o src entre frame-1/2/3 a cada 600ms. Não é animação CSS:
+   o "reduzir movimento" do iPhone não congela (é o conteúdo que a
+   aluna pediu para assistir, como um vídeo). IntersectionObserver:
+   só carrega os outros quadros e só anima o que está visível; fora
+   da tela ou app em segundo plano, pausa. Re-render do app é coberto
+   por MutationObserver (sem gravar banco nem criar pendência). */
+const GIF_FRAME_MS=600;
+const gifLoopStates=new Set();
+const gifStateByEl=new WeakMap();
+let gifObserver=null, gifScanQueued=false;
+function gifFrameUrl(slug,n){ return GIF_CDN+slug+"/frame-"+n+".png"; }
+function gifState(el){
+  let st=gifStateByEl.get(el);
+  if(!st){
+    st={el,slug:el.dataset.gifAnim||el.dataset.gifThumb,frame:+el.dataset.gifFrame||1,
+        timer:null,visible:false,preloaded:false};
+    gifStateByEl.set(el,st); gifLoopStates.add(st);
+  }
+  return st;
+}
+function advanceGifFrame(el){
+  const st=gifState(el);
+  st.frame=st.frame%3+1;
+  el.dataset.gifFrame=st.frame;
+  const img=el.querySelector("img");
+  if(img) img.src=gifFrameUrl(st.slug,st.frame);
+  return st.frame;
+}
+function setGifVisible(el,visible){
+  const st=gifState(el);
+  st.visible=!!visible;
+  if(st.visible){
+    const img=el.querySelector("img");
+    if(img && !img.getAttribute("src")) img.src=gifFrameUrl(st.slug,st.frame);
+    if(!st.preloaded){
+      st.preloaded=true;
+      [1,2,3].forEach(n=>{ const im=new Image(); im.src=gifFrameUrl(st.slug,n); });
+    }
+    if(!st.timer && !document.hidden){
+      st.timer=setInterval(()=>{
+        if(!el.isConnected){ setGifVisible(el,false); gifLoopStates.delete(st); return; }
+        advanceGifFrame(el);
+      },GIF_FRAME_MS);
+    }
+  }else if(st.timer){ clearInterval(st.timer); st.timer=null; }
+}
+function initGifAnimations(root){
+  (root||document).querySelectorAll("[data-gif-anim],[data-gif-thumb]").forEach(el=>{
+    if(el.dataset.gifInit) return;
+    el.dataset.gifInit="1";
+    gifState(el);
+    if(gifObserver) gifObserver.observe(el); else setGifVisible(el,true);
+  });
+  /* Apertou, assistiu: tocar na miniatura abre o GIF/vídeo grande
+     inline na mesma tela (details do mesmo exercício/item). */
+  (root||document).querySelectorAll(".ex-thumb:not([data-thumb-init])").forEach(el=>{
+    el.dataset.thumbInit="1";
+    el.addEventListener("click",()=>{
+      const box=el.closest(".ex,.list-item");
+      const det=box?box.querySelector("details.video-details"):null;
+      if(det){ det.open=true; try{ det.scrollIntoView({block:"nearest",behavior:"smooth"}); }catch(e){} }
+    });
+  });
+  gifLoopStates.forEach(st=>{ if(!st.el.isConnected){ if(st.timer) clearInterval(st.timer); gifLoopStates.delete(st); } });
+}
+function bootGifAnimations(){
+  if("IntersectionObserver" in window){
+    gifObserver=new IntersectionObserver(es=>es.forEach(e=>setGifVisible(e.target,e.isIntersecting)),
+      {rootMargin:"120px"});
+  }
+  initGifAnimations(document);
+  if("MutationObserver" in window && document.body){
+    new MutationObserver(()=>{
+      if(gifScanQueued) return;
+      gifScanQueued=true;
+      setTimeout(()=>{ gifScanQueued=false; initGifAnimations(document); },30);
+    }).observe(document.body,{childList:true,subtree:true});
+  }
+  document.addEventListener("visibilitychange",()=>{
+    gifLoopStates.forEach(st=>{
+      if(document.hidden){ if(st.timer){ clearInterval(st.timer); st.timer=null; } }
+      else if(st.visible && st.el.isConnected) setGifVisible(st.el,true);
+    });
+  });
+}
+if(document.body) bootGifAnimations();
+else document.addEventListener("DOMContentLoaded",bootGifAnimations);
 
 function importLibraryFromStudents(db){
   db=db||DB; db.videoLibrary=db.videoLibrary||[];
@@ -6057,7 +6156,7 @@ function bibliotecaGifsHtml(){
     .filter(x=>(!bibliotecaGrupo || x.group===bibliotecaGrupo) && (!q || normExName(x.name).includes(q)))
     .sort((a,b)=>a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
   let html=`<h3 class="lib-gifs-title">🎞️ GIFs padrão de todos os exercícios</h3>
-  <p class="muted">Já entram sozinhos na prescrição e na execução quando o nome casa — para a aluna identificar a máquina/exercício. Thumbnail leve na lista; o loop só carrega ao abrir. Para trocar um deles pelo seu vídeo/GIF, toque em “Trocar pelo meu” e cole o link (ou envie da galeria): o seu prevalece, e excluir o seu traz o GIF padrão de volta.</p>`;
+  <p class="muted">Já entram sozinhos na prescrição e na execução quando o nome casa — para a aluna identificar a máquina/exercício. A miniatura já roda na lista; tocar nela (ou em “Ver GIF”) abre maior aqui mesmo, sem outra aba. Para trocar um deles pelo seu vídeo/GIF, toque em “Trocar pelo meu” e cole o link (ou envie da galeria): o seu prevalece, e excluir o seu traz o GIF padrão de volta.</p>`;
   if(!list.length) return html+`<p class="muted">Nenhum GIF padrão encontrado.</p>`+GIF_CREDIT_HTML;
   let grupoAtual=null;
   list.forEach(x=>{
@@ -6066,7 +6165,7 @@ function bibliotecaGifsHtml(){
     html+=`<div class="list-item lib-item" data-lib-gif="${esc(x.slug)}">
       ${exerciseThumbHtml({name:x.name,video:""})}
       <div class="lib-main"><strong>${esc(x.name)}</strong> <span class="muted">${meu?"· substituído pelo seu vídeo/GIF":"· GIF padrão"}</span><br>
-      <details class="more video-details" ${GIF_DETAILS_TOGGLE}><summary>🎞️ Ver GIF</summary>${gifAnimHtml(x,x.name,true)}</details></div>
+      <details class="more video-details"><summary>🎞️ Ver GIF</summary>${gifAnimHtml(x,x.name,true)}</details></div>
       <span class="row lib-actions"><button class="btn small" data-lib-gif-trocar="${esc(x.name)}" data-lib-gif-grupo="${esc(x.group)}">Trocar pelo meu</button></span></div>`;
   });
   return html+GIF_CREDIT_HTML;
@@ -6083,7 +6182,7 @@ function bibliotecaListaHtml(){
         ? `<details class="more video-details"><summary>🎞️ Ver seu GIF</summary><img class="gif-custom" loading="lazy" decoding="async" src="${esc(safeHttpUrl(x.video))}" alt="GIF de execução de ${esc(x.name)}"></details>`
         : isDirectVideo(x.video)
         ? `<details class="more video-details"><summary>▶️ ${isGalleryVideo(x.video)?"Assistir vídeo da galeria":"Assistir vídeo"}</summary>${directVideoTag(x.video)}</details>`
-        : `<a class="video-link" href="${esc(safeHttpUrl(x.video))}" target="_blank" rel="noopener">▶️ Assistir vídeo</a>`}</div>
+        : `<details class="more video-details"><summary>▶️ Assistir vídeo aqui</summary>${inlineVideoHtml(x.video,x.name)}</details>`}</div>
       <span class="row lib-actions">
         <button class="btn small" data-lib-edit="${esc(x.id)}">✏️ Editar</button>
         <button class="btn small danger" data-lib-del="${esc(x.id)}">Excluir</button>
@@ -6723,7 +6822,7 @@ function planejamentoHtml(st){
     ${WEEKDAYS.map((w,i)=>`<tr><td>${w}</td><td>${esc(weekDayName(st,i))}</td></tr>`).join("")}</table></section>
   ${st.days.map(d=>`<section class="print-day"><h2>${esc(d.name)}${st.week.some(e=>dayForWeekEntry(st,e)===d)?" — "+WEEKDAYS.filter((w,wi)=>dayForWeekEntry(st,st.week[wi])===d).join(", "):""}</h2>
     <table><tr><th>Exercício</th><th class="pdf-col-group">Grupamento</th><th>Séries</th><th>Reps</th><th>Descanso</th><th>Método</th><th class="pdf-col-video">Vídeo</th></tr>
-    ${d.exercises.map(e=>{const v=safeHttpUrl(e.video)||safeHttpUrl(libraryVideoFor(e.name));return `<tr><td>${esc(e.name)}</td><td class="pdf-col-group">${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td class="pdf-col-video">${v?`<a href="${esc(v)}" target="_blank" rel="noopener">${isGifImageUrl(v)?"🎞️ GIF":"▶ Vídeo"}</a>`:(defaultGifFor(e.name)?"🎞️ GIF no app":"sem link")}</td></tr>`;}).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
+    ${d.exercises.map(e=>{const v=safeHttpUrl(e.video)||safeHttpUrl(libraryVideoFor(e.name));return `<tr><td>${esc(e.name)}</td><td class="pdf-col-group">${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td class="pdf-col-video">${v?`<a href="${esc(v)}">${isGifImageUrl(v)?"🎞️ GIF":"▶ Vídeo"}</a>`:(defaultGifFor(e.name)?"🎞️ GIF no app":"sem link")}</td></tr>`;}).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
 }
 function pdfTexto(s){
   return String(s??"").replace(/[—–]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'")
@@ -6929,17 +7028,14 @@ function videoLinkRow(e){
         ? `<span class="video-link">🎞️ GIF de execução${libUrl?" (da biblioteca)":""}</span>`
         : isDirectVideo(meu)
         ? `<span class="video-link">▶️ ${isGalleryVideo(meu)?"Vídeo da galeria":"Vídeo de execução"}</span>`
-        : `<a class="video-link" href="${esc(meu)}" target="_blank" rel="noopener" title="Abrir vídeo de execução">▶️ Abrir vídeo</a>`)
+        : `<span class="video-link">▶️ Vídeo de execução — roda aqui mesmo</span>`)
     : gif ? `<span class="video-link">🎞️ GIF padrão — toque para ver a máquina/movimento</span>`
     : `<span class="video-link-empty">sem vídeo/GIF</span>`;
   const summary=meu?(isGifImageUrl(meu)?"🎞️ GIF de execução":"▶️ Vídeo de execução")
     : gif?"🎞️ GIF de execução":"🔗 Vídeo/GIF (sem link)";
-  const media=isGifImageUrl(meu)
-    ? `<img class="gif-custom" loading="lazy" decoding="async" src="${esc(meu)}" alt="GIF de execução de ${esc(e.name)}">`
-    : isDirectVideo(meu)?directVideoTag(meu)
-    : (meu&&/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)/.test(meu)?videoEmbed(meu)
-    : gif?gifAnimHtml(gif,e.name,true)+GIF_CREDIT_HTML:"");
-  return `<details class="more video-details" ${gif?GIF_DETAILS_TOGGLE:""}><summary>${summary}</summary>
+  const media=meu?inlineVideoHtml(meu,e.name)
+    : gif?gifAnimHtml(gif,e.name,true)+GIF_CREDIT_HTML:"";
+  return `<details class="more video-details"><summary>${summary}</summary>
     <div class="video-link-row">${linkHtml}
     ${isTrainer()?`<span class="video-link-edit"><input type="url" inputmode="url" data-video-input value="${esc(url)}" placeholder="${gif?"Cole seu vídeo/GIF para trocar o padrão":"Cole o link do vídeo ou GIF"}" aria-label="Link do vídeo ou GIF de ${esc(e.name)}"><button class="btn small primary" data-save-video title="Salvar só o link">💾 Salvar link</button>${url?`<button class="btn small" data-save-library title="Salvar este exercício e vídeo/GIF na biblioteca reutilizável">📚 Biblioteca</button>`:""}</span>`:""}
     </div>${media}</details>`;
@@ -6987,13 +7083,25 @@ function lastLog(studentId, exerciseName){
   return DB.logs.filter(l=>l.studentId===studentId && l.exerciseName===exerciseName && l.date!==todayISO())
     .filter(l=>validISODate(l.date)).sort((a,b)=>a.date.localeCompare(b.date)).pop();
 }
-function videoEmbed(url){
+/* Vídeo/GIF do exercício SEMPRE inline na mesma tela/aba
+   (atualizar=29): apertou, assistiu ali mesmo — nunca target=_blank,
+   nunca outra aba/janela. YouTube/Instagram/TikTok viram embed;
+   MP4/galeria toca no <video>; GIF anima na <img>; link genérico
+   tenta iframe aqui dentro, com aviso honesto se o site bloquear. */
+function inlineVideoHtml(url,name){
   url=safeHttpUrl(url); if(!url) return "";
-  const yt=url.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)([\w-]{6,})/);
-  if(yt) return `<iframe class="video" title="Vídeo de execução" src="https://www.youtube.com/embed/${yt[1]}" allowfullscreen loading="lazy"></iframe>`;
+  const titulo="Vídeo de execução"+(name?" de "+name:"");
+  if(isGifImageUrl(url)) return `<img class="gif-custom" loading="lazy" decoding="async" src="${esc(url)}" alt="GIF de execução${name?" de "+esc(name):""}">`;
   if(isDirectVideo(url)) return directVideoTag(url);
-  return `<p><a href="${esc(url)}" target="_blank" rel="noopener">▶️ Assistir vídeo de execução</a></p>`;
+  const yt=url.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)([\w-]{6,})/);
+  if(yt) return `<iframe class="video" title="${esc(titulo)}" src="https://www.youtube.com/embed/${yt[1]}" allowfullscreen loading="lazy"></iframe>`;
+  const ig=url.match(/instagram\.com\/(?:p|reel|reels|tv)\/([\w-]+)/);
+  if(ig) return `<iframe class="video video-embed" title="${esc(titulo)}" src="https://www.instagram.com/p/${ig[1]}/embed" allowfullscreen loading="lazy"></iframe>`;
+  const tt=url.match(/tiktok\.com\/@[\w.-]+\/video\/(\d+)/);
+  if(tt) return `<iframe class="video video-embed" title="${esc(titulo)}" src="https://www.tiktok.com/embed/v2/${tt[1]}" allowfullscreen loading="lazy"></iframe>`;
+  return `<iframe class="video video-embed" title="${esc(titulo)}" src="${esc(url)}" allowfullscreen loading="lazy"></iframe><p class="muted">Se o vídeo não carregar aqui dentro, peça ao treinador o arquivo da galeria ou um link direto (MP4, GIF ou YouTube) — ele roda nesta mesma tela.</p>`;
 }
+function videoEmbed(url){ return inlineVideoHtml(url,""); }
 function exerciseCard(st,day,e,i){
   const last=lastLog(st.id,e.name);
   const todayLogs=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
@@ -7036,8 +7144,7 @@ function execVideoHtml(e){
     <span class="exec-play">▶</span><span class="exec-video-label">Vídeo de execução</span></button>`;
   if(isGifImageUrl(url)) return `<div class="exec-gif"><img loading="lazy" decoding="async" src="${esc(url)}" alt="GIF de execução de ${esc(e.name)}"></div>`;
   if(isDirectVideo(url)) return directVideoTag(url,"video exec-video-el","metadata");
-  if(url) return `<a class="exec-video exec-video-link" href="${esc(url)}" target="_blank" rel="noopener">
-    <span class="exec-play">▶</span><span class="exec-video-label">Assistir vídeo de execução</span></a>`;
+  if(url) return inlineVideoHtml(url,e.name);
   const gif=defaultGifFor(e.name);
   if(gif) return `<div class="exec-gif">${gifAnimHtml(gif,e.name,false)}<span class="exec-gif-label">🎞️ ${esc(e.name)}</span></div>`+GIF_CREDIT_HTML;
   return `<div class="exec-video exec-video-empty"><span class="exec-video-icon">🏋️</span>
