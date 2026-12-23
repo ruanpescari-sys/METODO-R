@@ -807,7 +807,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=32 (base = atualizar=30 que está no ar e rodando + correção do Vídeo da galeria em TODOS os exercícios, prescrição e execução, e na biblioteca: o botão virou <label> envolvendo o input de arquivo, mesmo padrão da foto da galeria que abre no iPhone, em vez de botão + input display:none com clique programático que o iOS/PWA ignorava e não puxava nada; aviso claro se já há envio em andamento, vídeo do iPhone sem extensão no nome aceito pelo tipo, contentType certo do MOV/M4V; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=33 (base = atualizar=32 que está no ar + correção do salvar travado da Ana Paula: toda requisição ao banco tem timeout com abort, falha de conexão tenta 1x de novo sozinho adotando o que já gravou, "enviando" gravado no aparelho destrava ao reabrir e o botão sempre volta a ficar tocável — salvar termina em ✅ Salvo ou ⚠️ com motivo, nunca em "salvando" infinito; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -1130,6 +1130,61 @@ try{ alunosMinimizado=localStorage.getItem("metodoRalunosMinimizado")==="1"; }ca
 try{ grupamentoMinimizado=localStorage.getItem("metodoRgrupamentoMinimizado")==="1"; }catch(e){}
 function guardarMinimizado(chave,valor){ try{ localStorage.setItem(chave,valor?"1":"0"); }catch(e){} }
 let sb = null;
+/* ---------- atualizar=33: nenhuma requisição ao banco trava o app ----------
+   Causa do "⏳ salvando no banco..." infinito (Ana Paula, 23/12): o
+   salvar do treinador aguardava cada requisição SEM timeout — uma
+   conexão travada no iPhone/Supabase virava promessa que nunca
+   resolve: botão Salvando desabilitado, trava de sincronização presa,
+   polling e lote da entrada bloqueados, e o estado "enviando" ainda
+   ficava gravado no aparelho para a próxima abertura. Agora TODA
+   requisição (from/rpc) tem limite de tempo com abort da conexão:
+   estourou, vira erro de conexão em pt-BR e quem salva tenta 1x de
+   novo sozinho (adotando o que já gravou, sem duplicar). */
+let timeoutBancoMs = 25000;
+function erroConexaoBanco(err){
+  const msg=String((err && err.message)||err||"");
+  return !!(err && err.timeoutBanco) ||
+    /tempo esgotado|falha de conexão|failed to fetch|network|load failed|abort|fetch/i.test(msg);
+}
+function requisicaoComTimeout(builder, contexto){
+  return new Proxy(builder,{ get(t,prop){
+    if(prop==="then") return (res,rej)=>{
+      let ctrl=null;
+      if(typeof AbortController!=="undefined" && typeof t.abortSignal==="function"){
+        try{ ctrl=new AbortController(); t.abortSignal(ctrl.signal); }catch(e){ ctrl=null; }
+      }
+      const p=new Promise((resolve,reject)=>{
+        try{ t.then(resolve,reject); }catch(e){ reject(e); }
+      });
+      let timer=null;
+      const limite=new Promise((_,reject)=>{
+        timer=setTimeout(()=>{
+          if(ctrl){ try{ ctrl.abort(); }catch(e){} }
+          const e=new Error("Tempo esgotado falando com o banco (conexão travada). Confira a internet e toque em 💾 Salvar de novo.");
+          e.timeoutBanco=true; if(contexto) e.tabela=contexto; reject(e);
+        },timeoutBancoMs);
+      });
+      return Promise.race([p,limite]).then(
+        v=>{ clearTimeout(timer); return res?res(v):v; },
+        e=>{ clearTimeout(timer); if(rej) return rej(e); throw e; });
+    };
+    const v=t[prop];
+    if(typeof v==="function") return (...args)=>{
+      const r=v.apply(t,args);
+      return (r && typeof r==="object" && typeof r.then==="function")
+        ? requisicaoComTimeout(r, contexto) : r;
+    };
+    return v;
+  }});
+}
+function clienteComTimeout(client){
+  /* Envolve from/rpc no próprio cliente (sem Proxy no cliente: auth,
+     storage e qualquer substituição de from/rpc continuam normais). */
+  const from=client.from.bind(client), rpc=client.rpc.bind(client);
+  client.from=(table,...args)=>requisicaoComTimeout(from(table,...args),table);
+  client.rpc=(...args)=>requisicaoComTimeout(rpc(...args));
+  return client;
+}
 let trainerUser = null;
 let chatSyncError = "";
 let lastChatRefresh = {key:"", at:0};
@@ -1144,7 +1199,7 @@ function initSupabase(){
   if(sb || supabaseInitDone) return !!sb;
   if(!HAS_REMOTE || !window.supabase) return false;
   try{
-    sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
+    sb = clienteComTimeout(window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey));
     supabaseInitDone = true;
     const d=$("#demoBtn"); if(d) d.classList.add("hidden");
     if(sb.auth && sb.auth.onAuthStateChange){
@@ -1309,6 +1364,15 @@ function normalizeDb(db){
     x.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},x.billing||{});
     if(!Array.isArray(x.billing.history)) x.billing.history=[];
     if(x.code) x.code=String(x.code).trim().toUpperCase();
+    /* atualizar=33: "enviando" gravado no aparelho é salvamento que foi
+       interrompido (app fechado/conexão travada no meio). Ao reabrir não
+       existe salvamento rodando: vira erro tocável em vez de botão
+       "Salvando" desabilitado para sempre. Nada se perde: o lote da
+       entrada ou um toque em 💾 Salvar reconcilia com o banco. */
+    if(x.syncState==="enviando"){
+      x.syncState="erro";
+      x.syncError="O salvamento anterior foi interrompido antes de terminar (app fechado ou conexão travada). Nada foi perdido neste aparelho: toque em 💾 Salvar de novo.";
+    }
     /* Erro antigo gravado no aparelho nunca volta cru para a tela. */
     if(/já existe um registro com esse código|já existe no banco e não consegui juntar|não consegui juntar automaticamente|já está em uso por outro cadastro|Este cadastro já existia no banco|Um registro igual já existia|Tire um print/i.test(x.syncError||""))
       x.syncError="Não salvou da última vez. Toque em 💾 Salvar: agora ele junta o cadastro existente ou gera um código novo sozinho, sem perder o treino.";
@@ -1806,9 +1870,11 @@ function fmtMB(bytes){ return (bytes/1048576).toFixed(1).replace(".",",")+" MB";
 async function deleteGalleryVideo(url){
   const path=storagePathFromUrl(url);
   if(!path || !sb || !trainerUser) return true;
-  const {error}=await sb.storage.from(LIB_VIDEO_BUCKET).remove([path]);
-  if(error){ console.warn("deleteGalleryVideo",error); return false; }
-  return true;
+  try{
+    const {error}=await comTimeout(sb.storage.from(LIB_VIDEO_BUCKET).remove([path]),30000);
+    if(error){ console.warn("deleteGalleryVideo",error); return false; }
+    return true;
+  }catch(e){ console.warn("deleteGalleryVideo",e); return false; }
 }
 /* Arquivo da galeria ainda usado por algum exercício de aluno carregado
    (ou por outra entrada da biblioteca)? Apagar arquivo referenciado foi o
@@ -1904,7 +1970,9 @@ async function uploadGalleryVideo(file, name, group, onStatus){
   const slug=normExName(name).replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") || "exercicio";
   const path=trainerUser.id+"/"+Date.now()+"-"+slug+"."+ext;
   if(onStatus) onStatus("Enviando “"+name+"” ("+fmtMB(file.size)+")… não feche o app.");
-  const {error}=await sb.storage.from(LIB_VIDEO_BUCKET).upload(path, file, {contentType:tipoVideoGaleria(file,ext), upsert:false});
+  /* atualizar=33: upload também tem limite (3 min p/ vídeo grande) —
+     conexão travada vira erro claro em vez de "enviando" para sempre. */
+  const {error}=await comTimeout(sb.storage.from(LIB_VIDEO_BUCKET).upload(path, file, {contentType:tipoVideoGaleria(file,ext), upsert:false}),180000);
   if(error) throw error;
   const {data}=sb.storage.from(LIB_VIDEO_BUCKET).getPublicUrl(path);
   const url=data && safeHttpUrl(data.publicUrl);
@@ -2411,7 +2479,18 @@ async function syncStudent(st, opts){
   opts=opts||{};
   if(st && (st.demo || st.deleted || st.mergedInto)) return false; // demonstração/excluído/duplicada já juntada nunca vai ao banco
   if(st && syncStudentLocks[st.id]) return syncStudentLocks[st.id].then(()=>syncStudent(st,opts));
-  const run=syncStudentInner(st,opts);
+  /* atualizar=33: falha de conexão/timeout tenta UMA vez de novo sozinho,
+     dentro da mesma trava. Seguro porque salvar é idempotente: a segunda
+     passada adota pelo código/nome/posição/client_id o que a primeira já
+     gravou (inclusive se a resposta se perdeu depois de gravar) — nunca
+     duplica aluno, dia nem exercício. Erro que não é de conexão (permissão,
+     schema, duplicado invisível) não repete: volta o motivo na hora. */
+  const run=(async()=>{
+    const ok=await syncStudentInner(st,{...opts,_vaiRetentar:!opts.semRetry});
+    if(ok || !st || opts.semRetry || !st._erroConexaoSync) return ok;
+    await new Promise(r=>setTimeout(r,700));
+    return syncStudentInner(st,opts);
+  })();
   if(st){ syncStudentLocks[st.id]=run; run.finally(()=>{ if(syncStudentLocks[st.id]===run) delete syncStudentLocks[st.id]; }); }
   return run;
 }
@@ -2554,7 +2633,7 @@ async function syncStudentInner(st, opts){
     save(); if(!opts.silent) toast("⚠️ "+st.name+" NÃO salvou no banco: "+st.syncError);
     return false;
   }
-  st.syncState="enviando"; st.syncError=""; st.syncWarnings=[]; save(); if(opts.render!==false) renderBackground();
+  st.syncState="enviando"; st.syncError=""; st.syncWarnings=[]; st._erroConexaoSync=false; save(); if(opts.render!==false) renderBackground();
   try{
     await ensureTrainer();
     const base = {trainer_id:trainerUser.id, name:st.name, access_code:st.code,
@@ -2742,6 +2821,7 @@ async function syncStudentInner(st, opts){
     if(st.anamnesis && Object.keys(st.anamnesis).length){
       const aErr = await atualizarColunaAluno({anamnesis:st.anamnesis});
       if(aErr){
+        if(erroConexaoBanco(aErr)) st._erroConexaoSync=true;
         st.anamnesisSyncError=faltaSchemaBanco(aErr,["anamnesis"])
           ? "a anamnese não salvou: falta rodar supabase/avaliacoes.sql no SQL Editor (https://supabase.com/dashboard/project/qybeaywkmgrfxjezsfjd/sql/new)."
           : "a anamnese não salvou: "+traduzErroSync(aErr);
@@ -2753,6 +2833,7 @@ async function syncStudentInner(st, opts){
     if(st.billing && Object.keys(st.billing).length){
       const bErr = await atualizarColunaAluno({billing:st.billing});
       if(bErr){
+        if(erroConexaoBanco(bErr)) st._erroConexaoSync=true;
         st.billingSyncError=faltaSchemaBanco(bErr,["billing"])
           ? "a cobrança não salvou: falta rodar supabase/melhorias.sql no SQL Editor (https://supabase.com/dashboard/project/qybeaywkmgrfxjezsfjd/sql/new)."
           : "a cobrança não salvou: "+traduzErroSync(bErr);
@@ -2773,9 +2854,13 @@ async function syncStudentInner(st, opts){
     return true;
   }catch(err){
     console.warn("syncStudent", err);
+    st._erroConexaoSync=erroConexaoBanco(err);
     st.syncState="erro"; st.syncError=traduzErroSync(err); save();
     if(opts.render!==false) renderBackground();
-    if(!opts.silent) toast("⚠️ "+st.name+" NÃO salvou no banco: "+st.syncError);
+    /* Se vai tentar de novo sozinho (conexão), não assusta com ⚠️ antes
+       da segunda tentativa: o aviso final é o que vale. */
+    if(!opts.silent && !(opts._vaiRetentar && st._erroConexaoSync))
+      toast("⚠️ "+st.name+" NÃO salvou no banco: "+st.syncError);
     return false;
   }
 }
@@ -2864,7 +2949,10 @@ function pendingLogsOf(st){
 }
 function studentSaveState(st){
   if(!st) return "pendente";
-  if(st.syncState==="enviando") return "enviando";
+  /* atualizar=33: "enviando" só é verdade com salvamento rodando (trava
+     viva). Sem trava é resíduo de salvamento interrompido: erro tocável,
+     nunca botão "Salvando" desabilitado para sempre. */
+  if(st.syncState==="enviando") return syncStudentLocks[st.id] ? "enviando" : "erro";
   const daily=pendingDailyOf(st);
   const filhos=[...pendingAssessmentsOf(st),...pendingPhotosOf(st),...pendingPosturalOf(st),
     ...pendingPosturalCommentsOf(st),...daily.checkins,...daily.habits,...daily.sessions,
@@ -2887,6 +2975,18 @@ async function saveStudentToDb(st, opts){
   if(!st) return false;
   saveStudentInFlight.add(st.id);
   try{ return await saveStudentToDbInner(st, opts||{}); }
+  catch(err){
+    /* atualizar=33: exceção inesperada em qualquer etapa também termina
+       em ⚠️ com motivo e botão reativado — nunca em "salvando" eterno. */
+    console.warn("saveStudentToDb",err);
+    if(st.syncState==="enviando") st.syncState="erro";
+    if(!st.syncError) st.syncError=traduzErroSync(err);
+    save();
+    if(!(opts&&opts.semRender)) render();
+    const msg="⚠️ "+st.name+" NÃO salvou no banco: "+st.syncError;
+    if(opts&&Array.isArray(opts.coletarAvisos)) opts.coletarAvisos.push(msg); else toast(msg);
+    return false;
+  }
   finally{ saveStudentInFlight.delete(st.id); }
 }
 async function saveStudentToDbInner(st, opts){
@@ -2903,15 +3003,30 @@ async function saveStudentToDbInner(st, opts){
   for(let i=0;i<3 && st.syncState==="enviando" && syncStudentLocks[st.id];i++){
     try{ await syncStudentLocks[st.id]; }catch(e){}
   }
-  if(st.syncState==="enviando"){ avisar("⏳ "+st.name+" já está salvando no banco..."); return false; }
+  if(st.syncState==="enviando" && syncStudentLocks[st.id]){
+    avisar("⏳ "+st.name+" já está salvando no banco..."); return false;
+  }
+  if(st.syncState==="enviando"){
+    /* atualizar=33: "enviando" sem salvamento rodando é resíduo de
+       interrupção — destrava e salva neste mesmo toque/lote, em vez de
+       recusar para sempre com "já está salvando". */
+    st.syncState="erro";
+    st.syncError="O salvamento anterior foi interrompido antes de terminar. Salvando de novo agora.";
+  }
   if(studentSaveState(st)==="salvo"){ avisar("✅ "+st.name+" já está salvo no banco."); return true; }
   const okStudent=await syncStudent(st,{silent:true,render:opts.semRender?false:undefined});
   if(!okStudent){ renderSave(); avisar("⚠️ "+st.name+" NÃO salvou no banco: "+(st.syncError||"Confira a internet e toque em 💾 Salvar de novo.")); return false; }
+  const falhasBase=[];
+  if(st.anamnesisSyncError) falhasBase.push({label:"anamnese",erro:st.anamnesisSyncError});
+  if(st.billingSyncError) falhasBase.push({label:"cobrança",erro:st.billingSyncError});
+  /* Filhos pendentes numa passada só; atualizar=33: se algum falhar por
+     conexão/timeout, uma segunda passada tenta de novo sozinha — quem já
+     salvou saiu da lista de pendentes, então só o que falhou repete e
+     nada duplica (client_id/chave natural adotam o existente). */
+  const salvarFilhos=async()=>{
   const falhas=[];
   const sucessos=[];
   const registrar=(label,ok,erro,rec)=>{ if(ok){ if(rec) sucessos.push(rec); } else falhas.push({label,erro:erro||""}); };
-  if(st.anamnesisSyncError) falhas.push({label:"anamnese",erro:st.anamnesisSyncError});
-  if(st.billingSyncError) falhas.push({label:"cobrança",erro:st.billingSyncError});
   for(const x of pendingAssessmentsOf(st))
     registrar("avaliação",await syncAssessment(st,x,{silent:true}),x.syncError,x);
   for(const x of pendingPhotosOf(st))
@@ -2941,8 +3056,18 @@ async function saveStudentToDbInner(st, opts){
     }));
     const okLog=await syncSetLog(st,ex||{id:l.exerciseId,name:l.exerciseName,group:l.group||"Outro"},
       l.setIndex,l.load,l.reps,l.rir??null,l.date,{silent:true});
-    registrar("registro de série",okLog,"série de "+(l.exerciseName||"exercício")+" não sincronizou.",l);
+    registrar("registro de série",okLog,l.syncError||("série de "+(l.exerciseName||"exercício")+" não sincronizou."),l);
   }
+  return {falhas,sucessos};
+  };
+  let filhos=await salvarFilhos();
+  if(filhos.falhas.some(f=>erroConexaoBanco(f.erro))){
+    await new Promise(r=>setTimeout(r,700));
+    const segunda=await salvarFilhos();
+    filhos={falhas:segunda.falhas,sucessos:[...filhos.sucessos,...segunda.sucessos]};
+  }
+  const falhas=[...falhasBase,...filhos.falhas];
+  const sucessos=filhos.sucessos;
   if(falhas.length){
     save(); renderSave();
     const primeira=falhas[0];
@@ -2988,7 +3113,11 @@ function bindSaveDbButtons(){
     ev.stopPropagation();
     const s=DB.students.find(x=>x.id===b.dataset.saveDb); if(!s) return;
     b.disabled=true; b.innerHTML='<span aria-hidden="true">⏳</span>Salvando';
-    await saveStudentToDb(s);
+    /* atualizar=33: aconteça o que acontecer (✅, ⚠️, já estava salvo,
+       exceção), a tela re-renderiza no fim e o botão volta ao estado
+       real tocável — nunca fica "Salvando" desabilitado no DOM. */
+    try{ await saveStudentToDb(s); }
+    finally{ try{ render(); }catch(e){ console.warn("render pós-salvar",e); } }
   });
 }
 async function syncPendingStudents(){
@@ -3320,7 +3449,7 @@ async function syncSetLogInner(st, e, si, load, reps, rir, dateISO, opts){
     save(); return true;
   }catch(err){
     console.warn("syncSetLog", err);
-    if(entry) entry.syncState="erro"; save();
+    if(entry){ entry.syncState="erro"; entry.syncError=traduzErroSync(err,"set_logs"); } save();
     if(!opts.silent) toast("⚠️ Série salva neste aparelho, mas não sincronizou: "+traduzErroSync(err,"set_logs"));
     return false;
   }
