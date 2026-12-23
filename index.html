@@ -807,7 +807,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=33 (base = atualizar=32 que está no ar + correção do salvar travado da Ana Paula: toda requisição ao banco tem timeout com abort, falha de conexão tenta 1x de novo sozinho adotando o que já gravou, "enviando" gravado no aparelho destrava ao reabrir e o botão sempre volta a ficar tocável — salvar termina em ✅ Salvo ou ⚠️ com motivo, nunca em "salvando" infinito; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=35 (base = atualizar=34 + botão Limpar funcionando: o Limpar do conversor de PDF apagava a prévia mas o texto colado voltava sozinho — o rascunho automático do render restaurava a caixa; idem Cancelar na biblioteca. Agora limpar/cancelar renderiza sem restaurar rascunho e campo com estado próprio não entra no rascunho; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -5891,10 +5891,15 @@ function draftKeyFor(el,i){
   if(el.dataset.execComment!==undefined) return "execComment:"+(execState?execState.dayId+":"+execState.idx:"");
   return el.id||null;
 }
+/* Campo cujo valor já vive no estado (pdfImport/bibliotecaBusca) é
+   redesenhado a partir do estado: entrar no rascunho só fazia o valor
+   apagado de propósito (Limpar do PDF) ressuscitar no render seguinte. */
+const CAMPOS_COM_ESTADO=new Set(["pdfTexto","pdfDivisionName","libSearch"]);
 function captureDrafts(){
   const drafts={};
   document.querySelectorAll("#tabContent input, #tabContent textarea").forEach((el,i)=>{
     if(el.type==="file"||el.type==="checkbox"||el.type==="radio") return;
+    if(CAMPOS_COM_ESTADO.has(el.id)) return;
     const k=draftKeyFor(el,i);
     if(k && el.value) drafts[k]=el.value;
   });
@@ -5915,8 +5920,11 @@ function restoreDrafts(cap){
   document.querySelectorAll("#tabContent details").forEach((d,i)=>{ if(cap.openDetails.includes(i)) d.open=true; });
 }
 let lastRenderStudentId=null;
-function render(){
-  const cap=captureDrafts();
+/* render({semRascunho:true}) = limpar/cancelar de propósito: nada do
+   que estava digitado volta para a tela (era o "botão de limpar não
+   funciona" — a prévia sumia, mas o texto colado reaparecia). */
+function render(opts){
+  const cap=(opts&&opts.semRascunho)?null:captureDrafts();
   formDirty=false; backgroundRenderPending=false;
   if(execState && execState.studentId && execState.studentId!==currentStudentId){ execState=null; execCommentPrefill=""; }
   lastRenderStudentId=currentStudentId;
@@ -6196,11 +6204,11 @@ function grupoDoExercicio(nome){
   const n=normExName(nome);
   if(/rosca triceps|triceps/.test(n)) return "Tríceps";
   if(/remada alta|desenvolvimento|elevacao lateral|elevacao frontal|crucifixo inverso|face pull/.test(n)) return "Ombros";
-  if(/elevacao pelvica|hip thrust|abdutora|abducao|coice|terra sumo|agachamento sumo/.test(n)) return "Glúteo";
-  if(/stiff|\brdl\b|terra romeno|flexora|nordic|good morning|levantamento terra|terra com|terra$/.test(n)) return "Posterior";
+  if(/elevacao pelvica|elevacao de quadril|hip thrust|abdutora|abducao|coice|terra sumo|agachamento sumo/.test(n)) return "Glúteo";
+  if(/stiff|\brdl\b|romeno|flexora|nordic|good morning|levantamento terra|terra com|terra$/.test(n)) return "Posterior";
   if(/puxada|remada|pulldown|barra fixa|pull up/.test(n)) return "Costas";
   if(/supino|voador|peck deck|crucifixo|flexao de braco/.test(n)) return "Peitoral";
-  if(/hack|leg press|agachamento|extensora|afundo|passada|bulgaro|sissy/.test(n)) return "Quadríceps";
+  if(/hack|leg press|agachamento|extensora|afundo|passada|bulgaro|recuo|sissy/.test(n)) return "Quadríceps";
   if(/rosca/.test(n)) return "Bíceps";
   if(/panturrilha/.test(n)) return "Panturrilha";
   if(/prancha|abdominal/.test(n)) return "Abdômen";
@@ -6209,8 +6217,19 @@ function grupoDoExercicio(nome){
 }
 function descansoPadrao(grupo){ return (grupo==="Bíceps"||grupo==="Tríceps"||grupo==="Glúteo")?60:(grupo==="Posterior"?75:90); }
 function limparNomeExercicio(s){
-  return String(s||"").replace(/^\s*\d+\s*[.)]\s*/,"").replace(/^\s*[-•*]\s*/,"")
-    .replace(/[\s\-–—:·.]+$/,"").replace(/\s+/g," ").trim().slice(0,120);
+  let nome=String(s||"").replace(/^\s*\d+\s*[.)]\s*/,"").replace(/^\s*\d+\s+(?=[A-Za-zÀ-ÿ])/,"")
+    .replace(/^\s*[-•*]\s*/,"")
+    .replace(/\s*[·\-–—]?\s*pir[âa]mide\s+(crescente|decrescente)\b.*$/i,"")
+    .replace(/[\s\-–—:·.]+$/,"").replace(/\s+/g," ").trim();
+  /* Coluna de foco grudada no nome ("Leg press 45° Quadríceps",
+     "Mesa flexora Posterior de coxa"): tira o grupamento do fim só
+     quando ele repete o grupamento do resto do nome — "Rosca
+     bíceps" (sem foco) fica intacto. */
+  const foco=nome.match(/^(.*\S)\s+(quadr[íi]ceps|peitoral|costas|ombros|b[íi]ceps|tr[íi]ceps|abd[ôo]men|gl[úu]teo|panturrilha|posterior de coxa|posterior)$/i);
+  if(foco && (foco[1].split(" ").length>=2 || !/b[íi]ceps|tr[íi]ceps/i.test(foco[2]))
+      && grupoDoTexto(foco[2]) && grupoDoTexto(foco[2])===grupoDoExercicio(foco[1]))
+    nome=foco[1].trim();
+  return nome.slice(0,120);
 }
 /* Reconhece o texto de um treino (do PDF ou colado). Entende o
    formato dos PDFs do Método R ("Treino 1 — Cabeça: Hack + Puxada",
@@ -6237,8 +6256,23 @@ function parseTreinoTexto(texto){
     m=l.match(/^([a-e])\s*[-—–]\s+(.{2,60})$/i);
     if(m && !/\d\s*[x×]\s*\d/.test(l)){ novoDia(m[1].toUpperCase()+" — "+m[2].trim()); continue; }
     if(/^(push|pull|legs|upper|lower|full body [a-e]?|superior|inferior)$/i.test(l)){ novoDia(l); continue; }
-    if(/^(volume semanal|observa|notas?\b|anota)/.test(n)){ parar=true; continue; }
-    if(parar) continue;
+    /* Seção de notas/volume no FIM do PDF não vira exercício. Mas
+       nota dentro do treino, antes dos exercícios ("Nota: 2
+       exercícios iniciais não legíveis…"), é só uma nota: ignorar a
+       linha sem parar a leitura — parar aqui apagava o treino
+       inteiro (foi o que fez o Superiores sumir na importação). */
+    if(/^(volume semanal|observa|notas?\b|anota)/.test(n)){
+      if(atual && atual.exercises.length) parar=true;
+      continue;
+    }
+    if(parar){
+      /* Exercício numerado com séries/reps depois da nota retoma a
+         leitura (nota no meio do treino não engole o resto dele). */
+      const retoma=/^\d+\s*[.)]\s+\S/.test(l) &&
+        (/\d\s*[x×]\s*\d/.test(l) || /\d{1,3}(?:\s*[-–]\s*\d{1,3})?(?:\s*[,/]\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?){2,}/.test(l));
+      if(!retoma) continue;
+      parar=false;
+    }
     if(!atual){
       if(!titulo && l.length<=80 && !/\d\s*[x×]\s*\d/.test(l) && !/[.:;]$/.test(l)) titulo=l;
       if(!/\d\s*[x×]\s*\d/.test(l) && !/^\d+\s*[.)]/.test(l)) continue;
@@ -6257,9 +6291,28 @@ function parseTreinoTexto(texto){
     let mm=l.match(/(\d{1,2})\s*[x×]\s*(\d{1,3})\s*(min|segundos?|seg|s)\b/i);
     if(mm){ sets=+mm[1]; duration=Math.min(14400,/^min/i.test(mm[3])?(+mm[2])*60:+mm[2]); reps=(+mm[2])+" "+(/^min/i.test(mm[3])?"min":"seg"); idx=mm.index; }
     if(!mm){
+      /* Tempo em faixa: "3 × 30-45s" */
+      mm=l.match(/(\d{1,2})\s*[x×]\s*(\d{1,3})\s*[-–]\s*(\d{1,3})\s*(min|segundos?|seg|s)\b/i);
+      if(mm){ sets=+mm[1]; const ehMin=/^min/i.test(mm[4]);
+        duration=Math.min(14400,ehMin?(+mm[3])*60:+mm[3]);
+        reps=mm[2]+"-"+mm[3]+" "+(ehMin?"min":"seg"); idx=mm.index; }
+    }
+    if(!mm){
       mm=l.match(/(\d{1,2})\s*[x×]\s*(\d{1,3}(?:\s*(?:[-–]|a)\s*\d{1,3})?)/);
       if(mm){ sets=+mm[1]; reps=mm[2].replace(/\s+/g,"").replace(/a(?=\d)/,"-"); idx=mm.index;
         if(/cada\s+(perna|lado)/i.test(l.slice(mm.index))) reps+=" cada perna"; }
+    }
+    if(!mm){
+      /* Lista de reps por série, sem "x": "10-12, 12, 10, 8" no fim
+         da linha ou pirâmide "12 / 10 / 8 / 6 repetições" (esta pode
+         vir sozinha na linha seguinte e completa o exercício de
+         cima). Séries = nº de itens da lista; reps = a lista. */
+      mm=l.match(/(\d{1,3}(?:\s*[-–]\s*\d{1,3})?(?:\s*[,/]\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?){2,})\s*(?:repeti[çc][õo]es|reps)?\s*$/i)
+        ||l.match(/((?:\d{1,3}\s*\/\s*){2,}\d{1,3})\s*repeti[çc][õo]es/i);
+      if(mm){
+        const itens=mm[1].split(/[,/]/).map(x=>x.replace(/\s+/g,"").replace(/–/g,"-")).filter(Boolean);
+        sets=itens.length; reps=itens.join(", "); idx=mm.index;
+      }
     }
     if(!mm){
       mm=l.match(/(\d{1,2})\s*s[ée]ries?\s*(?:de|·|:)?\s*(\d{1,3}(?:\s*(?:[-–]|a)\s*\d{1,3})?)?\s*(?:reps|repeti[çc][õo]es)?/i);
@@ -6289,10 +6342,20 @@ function parseTreinoTexto(texto){
     m=l.match(/^\d+\s*[.)]\s+(.+)$/)||l.match(/^[-•]\s+(.+)$/);
     if(m){
       const nome=limparNomeExercicio(m[1]);
-      if(nome.length>=3 && !grupoDoTexto(nome)){
+      /* Só descarta se a linha for só o grupamento; nome comprido
+         que cita um músculo ("…e foco no glúteo") é exercício. */
+      if(nome.length>=3 && (!grupoDoTexto(nome) || nome.split(" ").length>3)){
         const grupo=grupoDoExercicio(nome);
         garanteDia().exercises.push({name:nome,group:grupo,sets:3,reps:"8-12",rest:descansoPadrao(grupo),duration:0});
       }
+      continue;
+    }
+    /* Nome quebrado em duas linhas no PDF: o fragmento de baixo
+       ("incli…", "com halteres") volta para o exercício de cima. */
+    if(atual && atual.exercises.length && /^[a-zà-ÿ]/.test(l) && l.length<=40
+        && !/^(descanso|carga|subindo|repeti)/i.test(l)){
+      const ult=atual.exercises[atual.exercises.length-1];
+      if(ult && !ult.name.endsWith(l)) ult.name=(ult.name+" "+l).slice(0,120);
     }
   }
   const uteis=days.filter(d=>d.exercises.length);
@@ -6425,7 +6488,11 @@ function bindImportarPdf(){
     else reconhecerPdfImport();
     render(); const prev=$("#pdfPreview"); if(prev) prev.scrollIntoView({behavior:"smooth"}); };
   const limpar=$("#pdfLimpar");
-  if(limpar) limpar.onclick=()=>{ pdfImport={text:"",fileName:"",divisionName:"",days:null,status:"",erro:"",salvarModelo:false}; render(); };
+  if(limpar) limpar.onclick=()=>{
+    pdfImport={text:"",fileName:"",divisionName:"",days:null,status:"",erro:"",salvarModelo:false};
+    render({semRascunho:true});
+    toast("🧹 Limpo ✓ Envie outro PDF ou cole outro texto.");
+  };
   const divNome=$("#pdfDivisionName");
   if(divNome) divNome.oninput=()=>{ pdfImport.divisionName=divNome.value; };
   document.querySelectorAll("[data-pdf-dia]").forEach(inp=>inp.oninput=()=>{
@@ -6666,7 +6733,7 @@ function bindBiblioteca(){
   const gf=$("#libGroupFilter");
   if(gf) gf.onchange=()=>{ bibliotecaGrupo=gf.value; refreshList(); };
   const cancel=$("#libCancel");
-  if(cancel) cancel.onclick=()=>{ bibliotecaEditId=null; render(); };
+  if(cancel) cancel.onclick=()=>{ bibliotecaEditId=null; render({semRascunho:true}); };
   const uploadBtn=$("#libUploadBtn"), fileInput=$("#libFile");
   if(uploadBtn && fileInput){
     /* atualizar=32: toque no <label> abre a galeria direto (iPhone);
