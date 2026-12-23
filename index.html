@@ -108,6 +108,16 @@ table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px so
 .video-link-edit input{flex:1;margin-top:0;padding:9px 11px;font-size:.92rem}
 .video-link-edit .btn{min-height:42px;white-space:nowrap}
 @media(max-width:700px){.video-link-edit{flex-basis:100%}}
+/* atualizar=30: substituir mídia (link/galeria/GIF) + apagar, limpo */
+.video-options{margin:8px 0;padding:10px 11px;border:1px dashed var(--line);border-radius:11px;background:#0d1d33;display:grid;gap:8px}
+.video-options-title{margin:0;font-weight:800;color:var(--gold);font-size:.92rem}
+.video-options .video-link-edit{flex-basis:auto}
+.video-options-btns{gap:7px;flex-wrap:wrap}
+.video-options-btns .btn{min-height:44px}
+.video-gif-edit{display:flex;gap:7px;align-items:end}
+.video-gif-edit label{flex:1;margin:0;font-size:.9rem}
+.video-gif-edit select{width:100%;margin-top:4px;padding:10px 11px;min-height:44px}
+.video-gif-edit .btn{min-height:44px;white-space:nowrap}
 
 /* Limpeza visual: telas enxutas, foco no essencial */
 main{max-width:860px;padding:16px 14px 28px}
@@ -789,7 +799,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=29 (GIF RODANDO de verdade: loop JS trocando os 3 quadros na miniatura da lista, na prescrição, na execução e na biblioteca — sem depender de animação CSS, que o “reduzir movimento” do iPhone congela; só anima o que está visível na tela, leve/lazy; tocar na miniatura ou no GIF/vídeo abre e roda INLINE na mesma tela/aba, sem abrir outra aba/janela — JUNTO com tudo do atualizar=28: GIF em todos os exercícios dos alunos, casamento tolerante a variação real, catálogo auditado, quadros .png no CDN, alunos A–Z minimizar, cintura e Evolução enxuta; um upload só, sem SQL)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=30 (mídia do exercício em TODOS os exercícios: substituir com 3 opções ativas — colar link, vídeo da galeria e escolher GIF — mais apagar mídia, na prescrição, na execução e na biblioteca, reaproveitando o campo de link/biblioteca que já existiam; RDL separado do Stiff: RDL/terra romeno é o Romanian deadlift fiel, Stiff fica sem GIF padrão em vez de herdar o desenho/vídeo do outro, e vídeo da biblioteca não cruza mais entre exercícios diferentes; apagar o vídeo dele sai do exercício, da biblioteca e dos treinos com esse mesmo vídeo e volta o GIF padrão ou fica sem mídia, sem apagar histórico/cargas — JUNTO com tudo do atualizar=29: GIF rodando via loop JS, inline na mesma tela/aba, casamento tolerante a variação real, alunos A–Z minimizar, cintura e Evolução enxuta; um upload só, sem SQL)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -805,6 +815,16 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const clampNum=(v,min,max,def)=>{ const n=+v; return Number.isFinite(n)?Math.min(max,Math.max(min,n)):def; };
 const safeHttpUrl=u=>{ u=String(u||"").trim(); if(!u) return ""; if(!/^https?:\/\//i.test(u)) u="https://"+u;
   try{ const x=new URL(u); return (x.protocol==="http:"||x.protocol==="https:")&&x.hostname.includes(".")?x.href:""; }catch(e){ return ""; } };
+/* Mídia do exercício (atualizar=30): o campo video guarda o link do
+   treinador (http) OU uma escolha dele sem link: "gif:<slug>" = GIF do
+   catálogo escolhido para este exercício; "sem-midia" = ele apagou a
+   mídia e não quer nem o GIF padrão. Vazio = automático (vídeo da
+   biblioteca, senão GIF padrão pelo nome). Sem SQL: vai no video_url
+   que já existe e só este app interpreta os dois marcadores. */
+const SEM_MIDIA="sem-midia";
+const gifEscolhidoSlug=v=>{ const m=String(v||"").trim().match(/^gif:([a-z0-9-]+)$/); return m?m[1]:""; };
+const videoDoExercicioValido=v=>{ v=String(v||"").trim();
+  return (v===SEM_MIDIA||gifEscolhidoSlug(v))?v:safeHttpUrl(v); };
 const validISODate=s=>{ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(s||""))) return false;
   const [y,m,d]=String(s).split("-").map(Number), dt=new Date(y,m-1,d);
   return dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d; };
@@ -820,7 +840,7 @@ function sanitizeExercise(e){
   e.reps=String(e.reps??"8-12").slice(0,40)||"8-12";
   e.rest=Math.round(clampNum(e.rest,0,600,90));
   e.method=String(e.method||"Séries fixas").slice(0,40);
-  e.video=safeHttpUrl(e.video);
+  e.video=videoDoExercicioValido(e.video);
   e.duration=Math.round(clampNum(e.duration,0,14400,0));
   e.notes=String(e.notes||"").slice(0,2000);
   return e;
@@ -941,7 +961,7 @@ function normalizeStudentWeek(st){
 const EXERCISE_LIBRARY = {
   "Quadríceps":["Agachamento livre","Agachamento no Smith","Leg press 45°","Hack machine","Cadeira extensora","Afundo com halteres","Passada caminhando","Agachamento búlgaro","Sissy squat"],
   "Glúteo":["Elevação pélvica","Hip thrust na máquina","Búlgaro com halteres","Cadeira abdutora","Abdução na polia","Coice na polia","Agachamento sumô","Elevação pélvica unilateral"],
-  "Posterior":["Levantamento terra","Stiff","Mesa flexora","Cadeira flexora","Flexora em pé","Good morning","Nordic hamstring","Stiff unilateral"],
+  "Posterior":["Levantamento terra","Stiff","RDL","Mesa flexora","Cadeira flexora","Flexora em pé","Good morning","Nordic hamstring","Stiff unilateral","RDL unilateral"],
   "Costas":["Puxada alta","Puxada supinada","Remada baixa","Remada curvada","Remada unilateral","Pulldown braços estendidos","Barra fixa","Remada cavalinho","Face pull"],
   "Peitoral":["Supino reto com barra","Supino reto com halteres","Supino inclinado com halteres","Voador (peck deck)","Crucifixo na polia","Flexão de braço","Supino máquina"],
   "Ombros":["Desenvolvimento com halteres","Desenvolvimento máquina","Elevação lateral","Elevação frontal","Elevação lateral na polia","Crucifixo inverso","Remada alta"],
@@ -1344,10 +1364,14 @@ function libraryVideoFor(name){
   /* atualizar=28: vídeo da biblioteca casa também pela variação real do
      nome (ex.: biblioteca "Remada baixa" entra em "Remada Baixa
      Triângulo"). Só leitura: não grava, não renomeia a entrada e não
-     sobrescreve vídeo salvo no exercício (quem chama só usa se vazio). */
+     sobrescreve vídeo salvo no exercício (quem chama só usa se vazio).
+     atualizar=30: o casamento é pela IDENTIDADE do exercício (entrada
+     canônica), nunca pelo desenho/slug — era isso que fazia o vídeo do
+     Stiff aparecer no RDL (e vice-versa): exercícios diferentes que
+     por acaso dividam desenho não dividem vídeo da biblioteca. */
   const gif=defaultGifFor(name);
   if(gif){
-    const x=videoLibrary().find(v=>v.video && (defaultGifFor(v.name)||{}).slug===gif.slug);
+    const x=videoLibrary().find(v=>v.video && (defaultGifFor(v.name)||{}).name===gif.name);
     if(x) return x.video||"";
   }
   return exata ? (exata.video||"") : "";
@@ -1384,7 +1408,13 @@ function libraryVideoFor(name){
    confirmado na fonte: Remada aberta (remador), Puxada supinada,
    Hip thrust na máquina, Elevação pélvica unilateral, Flexora em pé,
    Elíptico (transport), Escada (simulador), Bicicleta ergométrica e
-   Exercício livre.
+   Exercício livre. atualizar=30: RDL (terra romeno/Romanian deadlift)
+   é o desenho "romanian-deadlift" e NÃO é o Stiff — até o 29 os dois
+   dividiam a mesma entrada, então o RDL herdava mídia do Stiff e o
+   vídeo da biblioteca cruzava entre eles. Stiff e Stiff unilateral
+   (joelho quase estendido, amplitude diferente do RDL) ficam sem GIF
+   padrão, para o Ruan pôr link/galeria/GIF escolhido, em vez de
+   mostrar o desenho de outro exercício.
    NÃO grava no banco nem cria pendência: é padrão por nome. O vídeo/
    GIF do treinador (exercício ou biblioteca) sempre prevalece; ao
    excluir o dele da biblioteca, o GIF padrão volta sozinho. */
@@ -1407,8 +1437,8 @@ const DEFAULT_GIFS=[
  ["Agachamento sumô","Glúteo","dumbbell-sumo-squat",["agachamento sumô com halter","sumô com halter"]],
  ["Terra sumô","Glúteo","sumo-deadlift",["levantamento terra sumô","sumo deadlift"]],
  ["Levantamento terra","Posterior","deadlift",["terra","terra convencional","deadlift"]],
- ["Stiff","Posterior","romanian-deadlift",["stiff com barra","stiff com halteres","terra romeno","levantamento terra romeno","romanian deadlift","rdl"]],
- ["Stiff unilateral","Posterior","single-leg-romanian-deadlift",["terra romeno unilateral","stiff uma perna"]],
+ ["RDL","Posterior","romanian-deadlift",["rdl com barra","rdl com halteres","rdl halter","terra romeno","levantamento terra romeno","romanian deadlift"]],
+ ["RDL unilateral","Posterior","single-leg-romanian-deadlift",["terra romeno unilateral","rdl uma perna","rdl unilateral com halter"]],
  ["Mesa flexora","Posterior","lying-leg-curl",["flexora deitada","mesa flexora unilateral"]],
  ["Cadeira flexora","Posterior","seated-leg-curl",["flexora sentada","cadeira flexora unilateral"]],
  ["Good morning","Posterior","good-morning",["good morning com barra"]],
@@ -1496,6 +1526,26 @@ function defaultGifFor(name){
 }
 function isGifImageUrl(url){ return /\.(gif|webp|png|jpe?g|svg)($|\?)/i.test(String(url||"")); }
 const GIF_CREDIT_HTML=`<p class="muted gif-credit">GIF: ilustrações de Bryl Lim (Workout Guide), arte derivada de Everkinetic, licença CC BY-SA 4.0.</p>`;
+function gifPorSlug(slug){ return DEFAULT_GIFS.find(g=>g.slug===slug) || null; }
+/* Qual mídia o exercício mostra HOJE, numa regra só para prescrição,
+   execução, biblioteca e PDF (atualizar=30). Prevalência: escolha do
+   treinador neste exercício (sem mídia / GIF escolhido / link dele) >
+   vídeo da biblioteca > GIF padrão pelo nome > sem mídia. Só leitura:
+   não grava, não cria pendência. */
+function midiaDoExercicio(e){
+  const bruto=String((e&&e.video)||"").trim();
+  if(bruto===SEM_MIDIA) return {tipo:"sem",url:"",gif:null,propria:true,daBiblioteca:false};
+  const slug=gifEscolhidoSlug(bruto);
+  if(slug){ const g=gifPorSlug(slug);
+    if(g) return {tipo:"gif-escolhido",url:"",gif:g,propria:true,daBiblioteca:false}; }
+  const own=safeHttpUrl(bruto);
+  const lib=own?"":safeHttpUrl(libraryVideoFor(e&&e.name));
+  const url=own||lib;
+  if(url) return {tipo:isGifImageUrl(url)?"gif-proprio":"video",url,gif:null,propria:!!own,daBiblioteca:!!lib};
+  const gif=defaultGifFor(e&&e.name);
+  return gif ? {tipo:"gif-padrao",url:"",gif,propria:false,daBiblioteca:false}
+             : {tipo:"sem",url:"",gif:null,propria:false,daBiblioteca:false};
+}
 /* Miniatura da lista RODANDO (atualizar=29): começa no quadro 2
    (posição do meio, mais reconhecível) e o motor abaixo troca os
    quadros 1→2→3 em loop quando ela está visível. Vídeo do treinador
@@ -1503,10 +1553,10 @@ const GIF_CREDIT_HTML=`<p class="muted gif-credit">GIF: ilustrações de Bryl Li
    (GIF de verdade anima sozinho). Tocar na miniatura abre o GIF/
    vídeo grande inline na mesma tela (ver initGifAnimations). */
 function exerciseThumbHtml(e){
-  const url=safeHttpUrl(e.video) || safeHttpUrl(libraryVideoFor(e.name));
-  if(url) return isGifImageUrl(url)
-    ? `<span class="ex-thumb" title="Toque para ver o GIF aqui"><img loading="lazy" decoding="async" src="${esc(url)}" alt="" onerror="this.parentNode.remove()"></span>` : "";
-  const g=defaultGifFor(e.name); if(!g) return "";
+  const midia=midiaDoExercicio(e);
+  if(midia.url) return isGifImageUrl(midia.url)
+    ? `<span class="ex-thumb" title="Toque para ver o GIF aqui"><img loading="lazy" decoding="async" src="${esc(midia.url)}" alt="" onerror="this.parentNode.remove()"></span>` : "";
+  const g=midia.gif; if(!g) return "";
   return `<span class="ex-thumb" data-gif-thumb="${esc(g.slug)}" data-gif-frame="2" title="Toque para ver o GIF aqui"><img loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-2.png" alt="" onerror="this.parentNode.remove()"></span>`;
 }
 /* GIF grande: 1 img só, o motor troca o quadro. defer=true (dentro do
@@ -1784,9 +1834,13 @@ async function propagateLibraryVideo(name, newUrl, oldUrl){
     (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
       const cur=String(e.video||"").trim();
       if(!cur || cur===newUrl) return;
+      /* Escolha dele neste exercício (GIF escolhido/sem mídia) não é
+         sobrescrita pela biblioteca. Identidade, não desenho: vídeo
+         do Stiff não propaga para o RDL (atualizar=30). */
+      if(cur===SEM_MIDIA || gifEscolhidoSlug(cur)) return;
       const sameOld=!!oldUrl && cur===oldUrl;
       const gifNome=defaultGifFor(name);
-      const sameNameGallery=!!k && (normExName(e.name)===k || (gifNome && (defaultGifFor(e.name)||{}).slug===gifNome.slug)) && isGalleryVideo(cur);
+      const sameNameGallery=!!k && (normExName(e.name)===k || (gifNome && (defaultGifFor(e.name)||{}).name===gifNome.name)) && isGalleryVideo(cur);
       if(sameOld || sameNameGallery){ e.video=newUrl; touched=true; }
     }));
     if(touched) changed.push(st);
@@ -1810,6 +1864,17 @@ function traduzErroUpload(err){
   if(/fetch|network|failed to fetch|load failed/i.test(msg)) return "falha de conexão durante o envio. Confira a internet (de preferência Wi-Fi) e tente de novo.";
   return "Não consegui enviar o vídeo agora. Confira a internet (de preferência Wi-Fi) e tente de novo.";
 }
+/* Validação única do vídeo da galeria (biblioteca e exercício usam a
+   mesma — atualizar=30, sem duplicar regra/mensagem). */
+function validarArquivoVideo(file){
+  if(!file) return "Escolha um vídeo da galeria.";
+  if(!file.size) return "⚠️ Esse vídeo está vazio (0 bytes). Escolha outro.";
+  if(!/\.(mp4|mov|webm|m4v)$/i.test(file.name||"") || (file.type && !/^video\//.test(file.type)))
+    return "⚠️ Formato não toca no app da aluna. Envie MP4, MOV, WebM ou M4V (ideal: 15–30s).";
+  if(file.size>LIB_VIDEO_MAX_MB*1048576)
+    return "⚠️ Vídeo com "+fmtMB(file.size)+" — o limite é "+LIB_VIDEO_MAX_MB+" MB. Grave um vídeo mais curto, só a execução, e tente de novo.";
+  return "";
+}
 async function uploadGalleryVideo(file, name, group, onStatus){
   if(!sb || !trainerUser) throw new Error("Entre como treinador para enviar vídeo da galeria.");
   await ensureTrainer();
@@ -1820,19 +1885,180 @@ async function uploadGalleryVideo(file, name, group, onStatus){
   const {error}=await sb.storage.from(LIB_VIDEO_BUCKET).upload(path, file, {contentType:file.type||"video/mp4", upsert:false});
   if(error) throw error;
   const {data}=sb.storage.from(LIB_VIDEO_BUCKET).getPublicUrl(path);
-  const url=data && data.publicUrl;
+  const url=data && safeHttpUrl(data.publicUrl);
   if(!url) throw new Error("Vídeo enviado, mas não consegui gerar o link dele. Tente de novo.");
   /* upsertLibraryEntry propaga a URL nova para os alunos que tinham a
      antiga e só apaga o arquivo velho se ninguém mais referencia. */
   const entry=await upsertLibraryEntry(name, group, url, {silent:true});
   return entry;
 }
+/* ---------- Substituir/apagar mídia do exercício (atualizar=30) ----------
+   Reaproveita o que já existia (campo de link, biblioteca, upload da
+   galeria, GIF padrão) e corrige o que estava quebrado: apagar só
+   limpava o link deste exercício, então o vídeo da biblioteca voltava
+   na hora ("fui apagar e não consegui"); na execução não havia
+   controle nenhum de mídia. Agora apagar o vídeo dele tira do
+   exercício, da biblioteca e dos treinos que usam esse mesmo vídeo,
+   e volta o GIF padrão (ou fica sem mídia). Histórico/cargas intactos. */
+function entradasBibliotecaDoExercicio(nome){
+  const gif=defaultGifFor(nome);
+  return videoLibrary().filter(x=>normExName(x.name)===normExName(nome)
+    || (gif && (defaultGifFor(x.name)||{}).name===gif.name));
+}
+async function removerEntradaBiblioteca(entry){
+  if(sb && trainerUser && isUuid(entry.remoteId)){
+    const {error}=await sb.from("video_library").delete().eq("id",entry.remoteId);
+    if(error) throw error;
+  }
+  DB.videoLibrary=videoLibrary().filter(y=>y.id!==entry.id);
+}
+/* Limpa cópias desse mesmo vídeo nos treinos (só exercícios com a mesma
+   identidade — apagar o RDL não mexe no Stiff). Retorna alunos tocados. */
+function limparCopiasDoVideo(urls, nomeExercicio){
+  const set=new Set((urls||[]).map(u=>String(u||"").trim()).filter(Boolean));
+  if(!set.size) return [];
+  const gif=defaultGifFor(nomeExercicio);
+  const changed=[];
+  (DB.students||[]).forEach(st=>{
+    let touched=false;
+    (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
+      if(!set.has(String(e.video||"").trim())) return;
+      const mesmo=normExName(e.name)===normExName(nomeExercicio)
+        || (gif && (defaultGifFor(e.name)||{}).name===gif.name);
+      if(mesmo){ e.video=""; touched=true; }
+    }));
+    if(touched) changed.push(st);
+  });
+  return changed;
+}
+async function sincronizarAlunosAlterados(lista, exceto){
+  let ok=true;
+  for(const st of lista||[]){
+    if(exceto && st.id===exceto.id) continue;
+    if(!(await syncStudent(st,{silent:true}))) ok=false;
+  }
+  return ok;
+}
+/* Tira o vídeo/GIF atual do treinador (deste exercício + biblioteca +
+   cópias nos treinos). Confirmação é de quem chama. */
+async function removerVideoAtualDoExercicio(e){
+  const urls=[safeHttpUrl(e.video), safeHttpUrl(libraryVideoFor(e.name))];
+  for(const entry of entradasBibliotecaDoExercicio(e.name)){
+    urls.push(safeHttpUrl(entry.video));
+    await removerEntradaBiblioteca(entry);
+  }
+  e.video="";
+  const alterados=limparCopiasDoVideo(urls, e.name);
+  save();
+  return {urls:[...new Set(urls.filter(Boolean))], alterados};
+}
+async function apagarArquivosGaleriaSoltos(urls){
+  for(const url of urls||[]) await deleteGalleryVideoIfUnreferenced(url, null);
+}
+async function apagarMidiaExercicio(st, e){
+  const midia=midiaDoExercicio(e);
+  if(midia.tipo==="sem" && !String(e.video||"").trim()){
+    toast("“"+e.name+"” já está sem mídia. Para pôr, use link, vídeo da galeria ou GIF aqui em Substituir mídia.");
+    return;
+  }
+  if(midia.url){
+    const gif=defaultGifFor(e.name);
+    if(!confirm("Apagar o vídeo/GIF de “"+e.name+"”?\n\nSai deste exercício, da biblioteca e dos treinos dos alunos que usam esse mesmo vídeo. "
+      +(gif?"Volta o GIF padrão de execução.":"Fica sem mídia (não há GIF padrão fiel para este exercício).")
+      +"\nHistórico e cargas não são apagados.")) return;
+    let removido;
+    try{ removido=await removerVideoAtualDoExercicio(e); }
+    catch(err){ toast("⚠️ Não apagou da biblioteca no banco: "+traduzErroSync(err)); return; }
+    render();
+    const okAtual=await syncStudent(st,{silent:true});
+    const okOutros=await sincronizarAlunosAlterados(removido.alterados, st);
+    await apagarArquivosGaleriaSoltos(removido.urls);
+    toast(okAtual&&okOutros
+      ? (gif?"🗑️ Vídeo apagado. Voltou o GIF padrão de “"+e.name+"” ✓"
+            :"🗑️ Vídeo apagado. “"+e.name+"” ficou sem mídia ✓")
+      : "⚠️ Apagado neste aparelho, mas não sincronizou tudo: "+(st.syncError||"toque em 💾 Salvar."));
+    return;
+  }
+  if(midia.gif){
+    const escolhido=midia.tipo==="gif-escolhido";
+    const volta=escolhido
+      ? (libraryVideoFor(e.name)?"o vídeo da biblioteca":defaultGifFor(e.name)?"o GIF padrão":"sem mídia")
+      : "sem mídia";
+    if(!confirm((escolhido?"Remover o GIF escolhido de “":"Remover o GIF padrão de “")+e.name+"”?\n\n"
+      +(volta==="sem mídia"?"Este exercício fica sem mídia. Você pode pôr link, vídeo da galeria ou GIF em Substituir mídia quando quiser."
+                           :"Volta "+volta+" neste exercício.")
+      +"\nHistórico e cargas não são apagados.")) return;
+    e.video=escolhido?"":SEM_MIDIA;
+    save(); render();
+    const ok=await syncStudent(st,{silent:true});
+    toast(ok?(volta==="sem mídia"?"🗑️ Mídia removida. “"+e.name+"” ficou sem mídia ✓"
+                                :"🗑️ GIF removido. Voltou "+volta+" em “"+e.name+"” ✓")
+            :"⚠️ Removido neste aparelho, mas não sincronizou: "+(st.syncError||"toque em 💾 Salvar."));
+  }
+}
+async function usarGifNoExercicio(st, e, slug){
+  const g=gifPorSlug(slug);
+  if(!g){ toast("Escolha um GIF da lista para usar neste exercício."); return; }
+  const padrao=defaultGifFor(e.name);
+  const midia=midiaDoExercicio(e);
+  if(midia.gif && midia.gif.slug===slug && midia.tipo!=="gif-escolhido"){
+    toast("🎞️ Esse já é o GIF de “"+e.name+"” ✓"); return;
+  }
+  if(padrao && padrao.slug===slug){
+    /* GIF padrão deste exercício: limpa a escolha/vídeo dele para o
+       padrão voltar (sem marcador, sem biblioteca por cima). */
+    if(midia.url){
+      if(!confirm("Usar o GIF padrão de “"+e.name+"”?\n\nO vídeo/GIF atual sai deste exercício, da biblioteca e dos treinos dos alunos que usam esse mesmo vídeo.\nHistórico e cargas não são apagados.")) return;
+      let removido;
+      try{ removido=await removerVideoAtualDoExercicio(e); }
+      catch(err){ toast("⚠️ Não apagou da biblioteca no banco: "+traduzErroSync(err)); return; }
+      render();
+      const okAtual=await syncStudent(st,{silent:true});
+      const okOutros=await sincronizarAlunosAlterados(removido.alterados, st);
+      await apagarArquivosGaleriaSoltos(removido.urls);
+      toast(okAtual&&okOutros?"🎞️ GIF padrão de “"+e.name+"” ativo ✓"
+        :"⚠️ GIF padrão ativo neste aparelho, mas não sincronizou tudo: "+(st.syncError||"toque em 💾 Salvar."));
+      return;
+    }
+    e.video="";
+  } else {
+    e.video="gif:"+slug;
+  }
+  save(); render();
+  const ok=await syncStudent(st,{silent:true});
+  toast(ok?"🎞️ GIF de "+g.name+" em “"+e.name+"” ✓"
+          :"⚠️ GIF trocado neste aparelho, mas não sincronizou: "+(st.syncError||"toque em 💾 Salvar."));
+}
+async function enviarVideoGaleriaExercicio(st, e, file, btn){
+  const erro=validarArquivoVideo(file);
+  if(erro){ toast(erro); return; }
+  if(libUploading){ toast("⏳ Já tem um vídeo enviando. Aguarde terminar."); return; }
+  const antigo=safeHttpUrl(e.video);
+  libUploading=true;
+  if(btn){ btn.disabled=true; btn.textContent="⏳ Enviando…"; }
+  try{
+    const entry=await uploadGalleryVideo(file, e.name, e.group, msg=>toast(msg));
+    e.video=entry.video; save(); render();
+    const ok=await syncStudent(st,{silent:true});
+    if(antigo && antigo!==entry.video) await deleteGalleryVideoIfUnreferenced(antigo, entry.id);
+    toast(ok?"📱 Vídeo da galeria em “"+e.name+"” ✓ Ele prevalece sobre o GIF padrão."
+            :"⚠️ Vídeo enviado, mas o treino não sincronizou: "+(st.syncError||"toque em 💾 Salvar."));
+  }catch(err){
+    console.warn("enviarVideoGaleriaExercicio",err);
+    toast("⚠️ Não enviou o vídeo: "+traduzErroUpload(err));
+  }finally{
+    libUploading=false;
+    const b=document.querySelector("[data-video-galeria-btn]");
+    if(b){ b.disabled=false; b.textContent="📱 Vídeo da galeria"; }
+  }
+}
 function swapLibraryOptions(group, currentName){
   const own=videoLibrary().filter(x=>(x.group||"Outro")===group);
   const names=[];
   /* Sem duplicar o mesmo exercício com nome variante (Hack machine ×
-     Agachamento hack): a chave é o GIF canônico, senão o nome exato. */
-  const chaveNome=n=>{ const g=defaultGifFor(n); return g?"gif:"+g.slug:"nome:"+normExName(n); };
+     Agachamento hack): a chave é a identidade canônica, senão o nome
+     exato — RDL e Stiff são opções diferentes (atualizar=30). */
+  const chaveNome=n=>{ const g=defaultGifFor(n); return g?"gif:"+g.name:"nome:"+normExName(n); };
   const vistos=new Set();
   const acrescentar=n=>{ const k=chaveNome(n); if(!vistos.has(k)){ vistos.add(k); names.push(n); } };
   (EXERCISE_LIBRARY[group]||[]).forEach(acrescentar);
@@ -2565,7 +2791,7 @@ function studentFingerprint(st){
     days:(st.days||[]).map(d=>({name:txt(d.name),exercises:(d.exercises||[]).map(e=>({name:txt(e.name),group:txt(e.group),
       method:txt(e.method),sets:Math.round(clampNum(e.sets,1,20,3)),reps:String(e.reps??"").trim(),
       rest:Math.round(clampNum(e.rest,0,600,90)),duration:durationOf(e),
-      video:e.video?safeHttpUrl(e.video):"",notes:String(e.notes||"")}))}))});
+      video:videoDoExercicioValido(e.video),notes:String(e.notes||"")}))}))});
 }
 /* Filho "ok" sem remoteId é registro antigo já salvo: contar como
    pendência mantinha botão amarelo e auto-save ao abrir o aluno.
@@ -5813,7 +6039,7 @@ function grupoDoExercicio(nome){
   if(/rosca triceps|triceps/.test(n)) return "Tríceps";
   if(/remada alta|desenvolvimento|elevacao lateral|elevacao frontal|crucifixo inverso|face pull/.test(n)) return "Ombros";
   if(/elevacao pelvica|hip thrust|abdutora|abducao|coice|terra sumo|agachamento sumo/.test(n)) return "Glúteo";
-  if(/stiff|flexora|nordic|good morning|levantamento terra|terra com|terra$/.test(n)) return "Posterior";
+  if(/stiff|\brdl\b|terra romeno|flexora|nordic|good morning|levantamento terra|terra com|terra$/.test(n)) return "Posterior";
   if(/puxada|remada|pulldown|barra fixa|pull up/.test(n)) return "Costas";
   if(/supino|voador|peck deck|crucifixo|flexao de braco/.test(n)) return "Peitoral";
   if(/hack|leg press|agachamento|extensora|afundo|passada|bulgaro|sissy/.test(n)) return "Quadríceps";
@@ -6156,17 +6382,19 @@ function bibliotecaGifsHtml(){
     .filter(x=>(!bibliotecaGrupo || x.group===bibliotecaGrupo) && (!q || normExName(x.name).includes(q)))
     .sort((a,b)=>a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
   let html=`<h3 class="lib-gifs-title">🎞️ GIFs padrão de todos os exercícios</h3>
-  <p class="muted">Já entram sozinhos na prescrição e na execução quando o nome casa — para a aluna identificar a máquina/exercício. A miniatura já roda na lista; tocar nela (ou em “Ver GIF”) abre maior aqui mesmo, sem outra aba. Para trocar um deles pelo seu vídeo/GIF, toque em “Trocar pelo meu” e cole o link (ou envie da galeria): o seu prevalece, e excluir o seu traz o GIF padrão de volta.</p>`;
+  <p class="muted">Já entram sozinhos na prescrição e na execução quando o nome casa — para a aluna identificar a máquina/exercício. A miniatura já roda na lista; tocar nela (ou em “Ver GIF”) abre maior aqui mesmo, sem outra aba. Para trocar um deles pelo seu vídeo/GIF, toque em “Trocar pelo meu” e cole o link (ou envie da galeria): o seu prevalece. “Apagar meu vídeo” tira o seu da biblioteca e dos treinos e traz o GIF padrão de volta.</p>`;
   if(!list.length) return html+`<p class="muted">Nenhum GIF padrão encontrado.</p>`+GIF_CREDIT_HTML;
   let grupoAtual=null;
   list.forEach(x=>{
     if(x.group!==grupoAtual){ grupoAtual=x.group; html+=`<h3 class="lib-group">${esc(grupoAtual)}</h3>`; }
     const meu=libraryVideoFor(x.name);
+    /* Mostra a mídia que vale hoje: se ele substituiu, é o vídeo/GIF
+       dele (antes a lista mostrava o GIF padrão mesmo substituído). */
     html+=`<div class="list-item lib-item" data-lib-gif="${esc(x.slug)}">
-      ${exerciseThumbHtml({name:x.name,video:""})}
+      ${exerciseThumbHtml({name:x.name,video:meu})}
       <div class="lib-main"><strong>${esc(x.name)}</strong> <span class="muted">${meu?"· substituído pelo seu vídeo/GIF":"· GIF padrão"}</span><br>
-      <details class="more video-details"><summary>🎞️ Ver GIF</summary>${gifAnimHtml(x,x.name,true)}</details></div>
-      <span class="row lib-actions"><button class="btn small" data-lib-gif-trocar="${esc(x.name)}" data-lib-gif-grupo="${esc(x.group)}">Trocar pelo meu</button></span></div>`;
+      <details class="more video-details"><summary>${meu?(isGifImageUrl(meu)?"🎞️ Ver seu GIF":"▶️ Assistir seu vídeo"):"🎞️ Ver GIF"}</summary>${meu?inlineVideoHtml(meu,x.name):gifAnimHtml(x,x.name,true)}</details></div>
+      <span class="row lib-actions"><button class="btn small" data-lib-gif-trocar="${esc(x.name)}" data-lib-gif-grupo="${esc(x.group)}">${meu?"Substituir meu vídeo":"Trocar pelo meu"}</button>${meu?`<button class="btn small danger" data-lib-gif-apagar="${esc(x.name)}">Apagar meu vídeo</button>`:""}</span></div>`;
   });
   return html+GIF_CREDIT_HTML;
 }
@@ -6231,8 +6459,26 @@ function bindBiblioteca(){
       if(n) n.value=b.dataset.libGifTrocar;
       if(g) g.value=b.dataset.libGifGrupo;
       if(v){ v.value=""; v.focus(); }
+      const salvar=$("#libSave"); if(salvar) salvar.textContent="➕ Adicionar à biblioteca";
       window.scrollTo(0,0);
-      toast("Cole o link do seu vídeo/GIF de “"+b.dataset.libGifTrocar+"” e toque em Adicionar — ele passa a prevalecer sobre o GIF padrão.");
+      toast("Substituir “"+b.dataset.libGifTrocar+"”: cole o link e toque em Adicionar, ou toque em 📱 Enviar vídeo da galeria — o seu prevalece sobre o GIF padrão.");
+    });
+    document.querySelectorAll("[data-lib-gif-apagar]").forEach(b=>b.onclick=async ()=>{
+      const nome=b.dataset.libGifApagar;
+      if(!confirm("Apagar seu vídeo/GIF de “"+nome+"”?\n\nSai da biblioteca e dos treinos dos alunos que usam esse mesmo vídeo, e volta o GIF padrão de execução.\nHistórico e cargas não são apagados.")) return;
+      const urls=[];
+      try{
+        for(const entry of entradasBibliotecaDoExercicio(nome)){
+          urls.push(safeHttpUrl(entry.video));
+          await removerEntradaBiblioteca(entry);
+        }
+      }catch(err){ toast("⚠️ Não apagou da biblioteca no banco: "+traduzErroSync(err)); return; }
+      const alterados=limparCopiasDoVideo(urls, nome);
+      save(); render();
+      const ok=await sincronizarAlunosAlterados(alterados, null);
+      await apagarArquivosGaleriaSoltos(urls);
+      toast(ok?"🗑️ Seu vídeo de “"+nome+"” foi apagado. Voltou o GIF padrão ✓"
+              :"⚠️ Apagado neste aparelho, mas algum aluno não sincronizou: toque em 💾 Salvar nele.");
     });
     document.querySelectorAll("[data-lib-edit]").forEach(b=>b.onclick=()=>{
       bibliotecaEditId=b.dataset.libEdit; render(); window.scrollTo(0,0);
@@ -6240,23 +6486,21 @@ function bindBiblioteca(){
     });
     document.querySelectorAll("[data-lib-del]").forEach(b=>b.onclick=async ()=>{
       const x=videoLibrary().find(y=>y.id===b.dataset.libDel); if(!x) return;
-      if(!confirm("Excluir “"+x.name+"” da biblioteca? Os alunos que já têm o vídeo continuam com ele.")) return;
-      const eraGaleria=isGalleryVideo(x.video);
-      let aviso="";
-      if(sb && trainerUser && isUuid(x.remoteId)){
-        const {error}=await sb.from("video_library").delete().eq("id",x.remoteId);
-        if(error){ toast("⚠️ Não excluiu da biblioteca no banco: "+traduzErroSync(error)); return; }
-      }
-      DB.videoLibrary=videoLibrary().filter(y=>y.id!==x.id);
+      /* atualizar=30: excluir apaga de verdade — antes os alunos
+         continuavam com o vídeo e o apagar "não funcionava". */
+      if(!confirm("Excluir “"+x.name+"” da biblioteca e dos treinos dos alunos que usam esse vídeo?\n\n"
+        +(defaultGifFor(x.name)?"Volta o GIF padrão de execução.":"Fica sem mídia (sem GIF padrão fiel).")
+        +"\nHistórico e cargas não são apagados.")) return;
+      const url=safeHttpUrl(x.video);
+      try{ await removerEntradaBiblioteca(x); }
+      catch(err){ toast("⚠️ Não excluiu da biblioteca no banco: "+traduzErroSync(err)); return; }
       if(bibliotecaEditId===x.id) bibliotecaEditId=null;
+      const alterados=limparCopiasDoVideo([url], x.name);
       save(); render();
-      /* Arquivo que aluno ainda usa NÃO é apagado do Storage, senão o
-         vídeo no treino dele quebra. Só sai da biblioteca. */
-      const destinoArquivo=eraGaleria ? await deleteGalleryVideoIfUnreferenced(x.video, x.id) : "none";
-      if(destinoArquivo==="failed") aviso="⚠️ Saiu da biblioteca, mas o arquivo do vídeo não apagou do espaço de vídeos.";
-      toast(aviso || (destinoArquivo==="preserved"
-        ? "Excluído da biblioteca. O arquivo foi mantido porque aluno ainda usa esse vídeo no treino."
-        : eraGaleria?"Excluído da biblioteca e do espaço de vídeos.":"Excluído da biblioteca."));
+      const ok=await sincronizarAlunosAlterados(alterados, null);
+      await apagarArquivosGaleriaSoltos([url]);
+      toast(ok?"🗑️ “"+x.name+"” excluído da biblioteca e dos treinos ✓"
+              :"⚠️ Excluído neste aparelho, mas algum aluno não sincronizou: toque em 💾 Salvar nele.");
     });
   };
   bindLibItems();
@@ -6279,10 +6523,8 @@ function bindBiblioteca(){
       if(!file || libUploading) return;
       const name=(($("#libName")||{}).value||"").trim(), group=($("#libGroup")||{}).value||"";
       if(!name){ toast("Digite o nome do exercício antes de enviar o vídeo."); ($("#libName")||{}).focus&&$("#libName").focus(); return; }
-      if(!file.size){ toast("⚠️ Esse vídeo está vazio (0 bytes). Escolha outro."); return; }
-      if(!/\.(mp4|mov|webm|m4v)$/i.test(file.name||"") || (file.type && !/^video\//.test(file.type))){
-        toast("⚠️ Formato não toca no app da aluna. Envie MP4, MOV, WebM ou M4V (ideal: 15–30s)."); return; }
-      if(file.size>LIB_VIDEO_MAX_MB*1048576){ toast("⚠️ Vídeo com "+fmtMB(file.size)+" — o limite é "+LIB_VIDEO_MAX_MB+" MB. Grave um vídeo mais curto, só a execução, e tente de novo."); return; }
+      const erroArquivo=validarArquivoVideo(file);
+      if(erroArquivo){ toast(erroArquivo); return; }
       const box=$("#libUploadBox"), status=$("#libUploadStatus");
       libUploading=true; formDirty=true;
       uploadBtn.disabled=true; uploadBtn.textContent="⏳ Enviando…";
@@ -6822,7 +7064,7 @@ function planejamentoHtml(st){
     ${WEEKDAYS.map((w,i)=>`<tr><td>${w}</td><td>${esc(weekDayName(st,i))}</td></tr>`).join("")}</table></section>
   ${st.days.map(d=>`<section class="print-day"><h2>${esc(d.name)}${st.week.some(e=>dayForWeekEntry(st,e)===d)?" — "+WEEKDAYS.filter((w,wi)=>dayForWeekEntry(st,st.week[wi])===d).join(", "):""}</h2>
     <table><tr><th>Exercício</th><th class="pdf-col-group">Grupamento</th><th>Séries</th><th>Reps</th><th>Descanso</th><th>Método</th><th class="pdf-col-video">Vídeo</th></tr>
-    ${d.exercises.map(e=>{const v=safeHttpUrl(e.video)||safeHttpUrl(libraryVideoFor(e.name));return `<tr><td>${esc(e.name)}</td><td class="pdf-col-group">${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td class="pdf-col-video">${v?`<a href="${esc(v)}">${isGifImageUrl(v)?"🎞️ GIF":"▶ Vídeo"}</a>`:(defaultGifFor(e.name)?"🎞️ GIF no app":"sem link")}</td></tr>`;}).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
+    ${d.exercises.map(e=>{const m=midiaDoExercicio(e);return `<tr><td>${esc(e.name)}</td><td class="pdf-col-group">${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td class="pdf-col-video">${m.url?`<a href="${esc(m.url)}">${isGifImageUrl(m.url)?"🎞️ GIF":"▶ Vídeo"}</a>`:(m.gif?"🎞️ GIF no app":"sem link")}</td></tr>`;}).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
 }
 function pdfTexto(s){
   return String(s??"").replace(/[—–]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'")
@@ -6852,7 +7094,7 @@ function gerarPdfPlanejamento(st){
     if(!d.exercises.length) add("Sem exercícios neste dia.",11,false,2);
     d.exercises.forEach((e,i)=>{
       add((i+1)+". "+e.name+" - "+(isTimed(e)?prescriptionText(e):e.sets+" séries x "+e.reps+" reps")+" · descanso "+e.rest+"s",11,true,5);
-      add(e.group+" · "+e.method+(e.video?" · Vídeo: "+e.video:""),9.5,false,0);
+      add(e.group+" · "+e.method+(midiaDoExercicio(e).url?" · Vídeo: "+midiaDoExercicio(e).url:midiaDoExercicio(e).gif?" · GIF no app":""),9.5,false,0);
     });
   });
   // Paginação A4 (595x842), margens de 42pt
@@ -7017,28 +7259,115 @@ function viewTreino(){
   </div>`:(st.days.length?(isActiveRest((st.week||[])[dow])?`<div class="card active-rest-today"><h2>🚶 Hoje é descanso ativo</h2><p>${esc(activeRestNote((st.week||[])[dow])||"Caminhada leve, cardio leve ou mobilidade — sem forçar.")}</p></div>`:'<div class="card">Hoje é descanso total. 😴</div>'):"")}
   <div class="print-only">${planejamentoHtml(st)}</div>`;
 }
-function videoLinkRow(e){
-  const url=safeHttpUrl(e.video);
-  const libUrl=url?"":safeHttpUrl(libraryVideoFor(e.name));
-  const meu=url||libUrl;
-  const gif=meu?null:defaultGifFor(e.name);
-  if(!meu && !gif && !isTrainer()) return "";
-  const linkHtml=meu
-    ? (isGifImageUrl(meu)
-        ? `<span class="video-link">🎞️ GIF de execução${libUrl?" (da biblioteca)":""}</span>`
-        : isDirectVideo(meu)
-        ? `<span class="video-link">▶️ ${isGalleryVideo(meu)?"Vídeo da galeria":"Vídeo de execução"}</span>`
-        : `<span class="video-link">▶️ Vídeo de execução — roda aqui mesmo</span>`)
-    : gif ? `<span class="video-link">🎞️ GIF padrão — toque para ver a máquina/movimento</span>`
-    : `<span class="video-link-empty">sem vídeo/GIF</span>`;
-  const summary=meu?(isGifImageUrl(meu)?"🎞️ GIF de execução":"▶️ Vídeo de execução")
-    : gif?"🎞️ GIF de execução":"🔗 Vídeo/GIF (sem link)";
-  const media=meu?inlineVideoHtml(meu,e.name)
-    : gif?gifAnimHtml(gif,e.name,true)+GIF_CREDIT_HTML:"";
+/* Opções do seletor de GIF: nasce leve (só o atual/padrão) e enche com
+   o catálogo inteiro ao tocar — 70+ opções em cada card pesaria a lista. */
+function gifSelectInicialHtml(e){
+  const midia=midiaDoExercicio(e);
+  const atual=midia.tipo==="gif-escolhido"?midia.gif:defaultGifFor(e.name);
+  if(!atual) return `<option value="" selected>Escolher um GIF…</option>`;
+  return `<option value="${esc(atual.slug)}" selected>🎞️ ${esc(atual.name)}${midia.tipo==="gif-escolhido"?" (escolhido)":" (padrão deste exercício)"}</option>`;
+}
+function preencherSelectGifs(sel, e){
+  if(!sel || sel.dataset.gifPreenchido) return;
+  sel.dataset.gifPreenchido="1";
+  const escolhido=sel.value;
+  const padrao=defaultGifFor(e.name);
+  let html=`<option value="">Escolher um GIF…</option>`, grupoAtual=null;
+  [...DEFAULT_GIFS].sort((a,b)=>a.group.localeCompare(b.group)||a.name.localeCompare(b.name)).forEach(g=>{
+    if(g.group!==grupoAtual){ if(grupoAtual) html+="</optgroup>"; grupoAtual=g.group; html+=`<optgroup label="${esc(grupoAtual)}">`; }
+    html+=`<option value="${esc(g.slug)}"${g.slug===escolhido?" selected":""}>${esc(g.name)}${padrao&&g.slug===padrao.slug?" (padrão deste exercício)":""}</option>`;
+  });
+  if(grupoAtual) html+="</optgroup>";
+  sel.innerHTML=html;
+  if(escolhido) sel.value=escolhido;
+}
+/* Mídia do exercício numa aba só ("apertou, assistiu" aqui mesmo).
+   Treinador: Substituir mídia com as 3 opções em TODOS os exercícios —
+   colar link (campo que já existia), vídeo da galeria e escolher GIF —
+   mais apagar mídia. opts.exec: na execução, sem repetir a prévia
+   (o vídeo/GIF já está grande em cima), só os controles. */
+function videoLinkRow(e, opts){
+  opts=opts||{};
+  const midia=midiaDoExercicio(e);
+  if(midia.tipo==="sem" && !isTrainer()) return "";
+  const linkHtml=midia.url
+    ? (isGifImageUrl(midia.url)
+        ? `<span class="video-link">🎞️ GIF de execução${midia.daBiblioteca?" (da biblioteca)":""}</span>`
+        : isDirectVideo(midia.url)
+        ? `<span class="video-link">▶️ ${isGalleryVideo(midia.url)?"Vídeo da galeria":"Vídeo de execução"}${midia.daBiblioteca?" (da biblioteca)":""}</span>`
+        : `<span class="video-link">▶️ Vídeo de execução — roda aqui mesmo${midia.daBiblioteca?" (da biblioteca)":""}</span>`)
+    : midia.gif ? `<span class="video-link">🎞️ ${midia.tipo==="gif-escolhido"?"GIF escolhido ("+esc(midia.gif.name)+")":"GIF padrão"} — toque para ver a máquina/movimento</span>`
+    : `<span class="video-link-empty">sem mídia — ponha link, vídeo da galeria ou GIF abaixo</span>`;
+  const summary=opts.exec ? "🎞️ Substituir/apagar mídia"
+    : midia.url?(isGifImageUrl(midia.url)?"🎞️ GIF de execução":"▶️ Vídeo de execução")
+    : midia.gif?"🎞️ GIF de execução":"🔗 Sem mídia — pôr vídeo/GIF";
+  const media=opts.exec ? ""
+    : midia.url?inlineVideoHtml(midia.url,e.name)
+    : midia.gif?gifAnimHtml(midia.gif,e.name,true)+GIF_CREDIT_HTML:"";
+  const controles=isTrainer()?`<div class="video-options" aria-label="Substituir mídia de ${esc(e.name)}">
+      <p class="video-options-title">Substituir mídia</p>
+      <span class="video-link-edit"><input type="url" inputmode="url" data-video-input value="${esc(midia.url)}" placeholder="🔗 Cole o link do vídeo ou GIF" aria-label="Link do vídeo ou GIF de ${esc(e.name)}"><button class="btn small primary" data-save-video title="Salvar o link colado">💾 Salvar link</button></span>
+      <div class="row video-options-btns">
+        <button class="btn small" data-video-galeria-btn title="Enviar um vídeo curto da galeria do celular">📱 Vídeo da galeria</button>
+        <input type="file" accept="video/*" class="hidden" data-video-galeria aria-label="Escolher vídeo da galeria para ${esc(e.name)}">
+        ${safeHttpUrl(e.video)?`<button class="btn small" data-save-library title="Salvar este exercício e vídeo/GIF na biblioteca reutilizável">📚 Biblioteca</button>`:""}
+      </div>
+      <span class="video-gif-edit"><label>🎞️ GIF<select data-gif-select aria-label="Escolher GIF para ${esc(e.name)}">${gifSelectInicialHtml(e)}</select></label><button class="btn small" data-usar-gif title="Usar o GIF escolhido neste exercício">Usar GIF</button></span>
+      <div class="row video-options-btns">
+        <button class="btn small danger" data-apagar-midia title="Apagar a mídia deste exercício">🗑️ Apagar mídia</button>
+      </div>
+    </div>`:"";
   return `<details class="more video-details"><summary>${summary}</summary>
-    <div class="video-link-row">${linkHtml}
-    ${isTrainer()?`<span class="video-link-edit"><input type="url" inputmode="url" data-video-input value="${esc(url)}" placeholder="${gif?"Cole seu vídeo/GIF para trocar o padrão":"Cole o link do vídeo ou GIF"}" aria-label="Link do vídeo ou GIF de ${esc(e.name)}"><button class="btn small primary" data-save-video title="Salvar só o link">💾 Salvar link</button>${url?`<button class="btn small" data-save-library title="Salvar este exercício e vídeo/GIF na biblioteca reutilizável">📚 Biblioteca</button>`:""}</span>`:""}
-    </div>${media}</details>`;
+    <div class="video-link-row">${linkHtml}</div>${media}${controles}</details>`;
+}
+/* Liga os controles de mídia (prescrição e execução usam o mesmo). */
+function bindVideoControls(root, st, e){
+  if(!root || !isTrainer()) return;
+  const saveLibrary=root.querySelector("[data-save-library]");
+  if(saveLibrary) saveLibrary.onclick=()=>upsertLibraryEntry(e.name, e.group, e.video);
+  const saveVideo=root.querySelector("[data-save-video]");
+  const inp=root.querySelector("[data-video-input]");
+  if(saveVideo && inp){
+    const salvarLink=()=>{
+      let url=(inp.value||"").trim();
+      if(!url){ apagarMidiaExercicio(st, e); return; }
+      if(!/^https?:\/\//i.test(url)) url="https://"+url;
+      let ok=false;
+      try{ const u=new URL(url); ok=(u.protocol==="http:"||u.protocol==="https:") && u.hostname.includes("."); }catch(err){}
+      if(!ok){ toast("Link inválido — cole um link completo (YouTube, Instagram, MP4 ou GIF)."); inp.focus(); return; }
+      if(url===midiaDoExercicio(e).url){ toast("Esse já é o link atual ✓"); return; }
+      const antigo=safeHttpUrl(e.video);
+      e.video=url; save(); render();
+      syncStudent(st,{silent:true}).then(salvou=>{
+        toast(salvou?"🔗 Link do vídeo atualizado e salvo ✓ Ele prevalece sobre o GIF padrão."
+          :"⚠️ Link atualizado só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."));
+        if(antigo && antigo!==url) deleteGalleryVideoIfUnreferenced(antigo, null);
+        oferecerSalvarNaBiblioteca(e.name, e.group, url);
+      });
+    };
+    saveVideo.onclick=salvarLink;
+    inp.onkeydown=ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); salvarLink(); } };
+  }
+  const galeriaBtn=root.querySelector("[data-video-galeria-btn]");
+  const galeriaInput=root.querySelector("[data-video-galeria]");
+  if(galeriaBtn && galeriaInput){
+    galeriaBtn.onclick=()=>{ if(!libUploading) galeriaInput.click(); };
+    galeriaInput.onchange=()=>{
+      const file=galeriaInput.files && galeriaInput.files[0];
+      galeriaInput.value="";
+      if(file) enviarVideoGaleriaExercicio(st, e, file, galeriaBtn);
+    };
+  }
+  const gifSelect=root.querySelector("[data-gif-select]");
+  if(gifSelect){
+    const encher=()=>preencherSelectGifs(gifSelect, e);
+    gifSelect.addEventListener("pointerdown", encher);
+    gifSelect.addEventListener("focus", encher);
+  }
+  const usarGif=root.querySelector("[data-usar-gif]");
+  if(usarGif) usarGif.onclick=()=>usarGifNoExercicio(st, e, gifSelect?gifSelect.value:"");
+  const apagar=root.querySelector("[data-apagar-midia]");
+  if(apagar) apagar.onclick=()=>apagarMidiaExercicio(st, e);
 }
 function planExerciseRow(st,day,e,i){
   return `<div class="ex plan-ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
@@ -7137,7 +7466,8 @@ function exerciseCard(st,day,e,i){
 
 /* ---------- Modo execução: um exercício por vez (estilo limpo) ---------- */
 function execVideoHtml(e){
-  const url=safeHttpUrl(e.video) || safeHttpUrl(libraryVideoFor(e.name));
+  const midia=midiaDoExercicio(e);
+  const url=midia.url;
   const yt=url.match(/(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|live\/|shorts\/|v\/)|youtu\.be\/)([\w-]{6,})/);
   if(yt) return `<button class="exec-video" data-exec-video="${yt[1]}" aria-label="Assistir vídeo de execução de ${esc(e.name)}">
     <img loading="lazy" decoding="async" src="https://img.youtube.com/vi/${yt[1]}/hqdefault.jpg" alt="">
@@ -7145,7 +7475,7 @@ function execVideoHtml(e){
   if(isGifImageUrl(url)) return `<div class="exec-gif"><img loading="lazy" decoding="async" src="${esc(url)}" alt="GIF de execução de ${esc(e.name)}"></div>`;
   if(isDirectVideo(url)) return directVideoTag(url,"video exec-video-el","metadata");
   if(url) return inlineVideoHtml(url,e.name);
-  const gif=defaultGifFor(e.name);
+  const gif=midia.gif;
   if(gif) return `<div class="exec-gif">${gifAnimHtml(gif,e.name,false)}<span class="exec-gif-label">🎞️ ${esc(e.name)}</span></div>`+GIF_CREDIT_HTML;
   return `<div class="exec-video exec-video-empty"><span class="exec-video-icon">🏋️</span>
     <span class="exec-video-label">${esc(e.group)} · sem vídeo/GIF de execução</span></div>`;
@@ -7260,6 +7590,7 @@ function viewExecucao(st,day){
     ${execVideoHtml(e)}
     <div class="exec-name-row"><h2>${esc(e.name)}</h2>${methodBadge(e)}</div>
     <p class="muted exec-meta">${esc(e.group)}${prescriptionMetaText(e)}${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
+    ${isTrainer()?videoLinkRow(e,{exec:true}):""}
     <div class="exec-tabs" role="tablist">
       <button class="exec-tab ${tab==="series"?"active":""}" data-exec-tab="series" role="tab" aria-selected="${tab==="series"}">Séries</button>
       <button class="exec-tab ${tab==="progresso"?"active":""}" data-exec-tab="progresso" role="tab" aria-selected="${tab==="progresso"}">Progresso</button>
@@ -7319,7 +7650,9 @@ async function editarExercicioPrompt(st,e){
   const reps=duration>0?"tempo":prompt("Faixa de repetições (ex.: 8-12):",e.reps==="tempo"?"8-12":e.reps); if(reps===null) return;
   const restRaw=prompt("Descanso (segundos):",e.rest); if(restRaw===null) return;
   const method=prompt("Técnica avançada (método) ("+METHODS.join(", ")+"):",e.method); if(method===null) return;
-  const video=prompt("Link do vídeo ou GIF de execução (YouTube/Instagram/MP4/GIF):",e.video||libraryVideoFor(name.trim())); if(video===null) return;
+  const midiaAntes=midiaDoExercicio(e);
+  const video=prompt("Link do vídeo ou GIF de execução (YouTube/Instagram/MP4/GIF; apague para remover o vídeo):",midiaAntes.url); if(video===null) return;
+  const nomeAntes=e.name;
   e.name=name.trim();
   e.group=GROUPS.includes(group.trim())?group.trim():(group.trim()||e.group);
   e.duration=duration;
@@ -7328,9 +7661,20 @@ async function editarExercicioPrompt(st,e){
   e.rest=Math.max(0,Math.min(600,parseInt(restRaw)||0));
   e.method=METHODS.includes(method.trim())?method.trim():(method.trim()||e.method);
   const videoNovo=safeHttpUrl(video), videoInvalido=!!(video.trim()&&!videoNovo);
-  if(!videoInvalido) e.video=videoNovo; // link ruim mantém o vídeo que já estava
+  let alteradosMidia=[];
+  if(videoInvalido){ /* link ruim mantém o vídeo que já estava */ }
+  else if(videoNovo) e.video=videoNovo;
+  else if(midiaAntes.url){
+    /* Apagou o link aqui: tira também da biblioteca/cópias, senão o
+       vídeo voltava sozinho (mesmo bug do apagar). */
+    try{ const removido=await removerVideoAtualDoExercicio({...e,name:nomeAntes,video:safeHttpUrl(e.video)});
+      alteradosMidia=removido.alterados; e.video=""; await apagarArquivosGaleriaSoltos(removido.urls);
+    }catch(err){ toast("⚠️ Não apagou da biblioteca no banco: "+traduzErroSync(err)); }
+  }
+  else e.video=""; // sem link: volta biblioteca/GIF padrão pelo nome
   save(); render();
   const ok=await syncStudent(st,{silent:true});
+  await sincronizarAlunosAlterados(alteradosMidia, st);
   toast((ok?"Exercício atualizado e salvo no banco ✓":"⚠️ Exercício atualizado só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."))
     +(videoInvalido?" O link novo era inválido, então mantive o vídeo anterior.":""));
   if(e.video) oferecerSalvarNaBiblioteca(e.name, e.group, e.video);
@@ -7359,6 +7703,7 @@ function bindExecucao(st,day){
     if(rst) rst.onclick=()=>resetAeroTimer(st,e,siA);
   }
   bindSetsControls(document.querySelector(".exec-card"),st,e);
+  bindVideoControls(document.querySelector(".exec-card"),st,e);
   const vid=document.querySelector("[data-exec-video]");
   if(vid) vid.onclick=()=>{ vid.outerHTML=`<iframe class="video exec-video-el" src="https://www.youtube.com/embed/${vid.dataset.execVideo}?autoplay=1" allowfullscreen allow="autoplay"></iframe>`; };
   document.querySelectorAll("[data-exec-menu]").forEach(btn=>btn.onclick=()=>{
@@ -7711,30 +8056,7 @@ function bindTreino(){
     if(edit) edit.onclick=()=>{
       editarExercicioPrompt(st,e);
     };
-    const saveLibrary=card.querySelector("[data-save-library]");
-    if(saveLibrary) saveLibrary.onclick=()=>upsertLibraryEntry(e.name, e.group, e.video);
-    const saveVideo=card.querySelector("[data-save-video]");
-    if(saveVideo){
-      const inp=card.querySelector("[data-video-input]");
-      const salvarLink=()=>{
-        let url=(inp.value||"").trim();
-        if(url && !/^https?:\/\//i.test(url)) url="https://"+url;
-        if(url){
-          let ok=false;
-          try{ const u=new URL(url); ok=(u.protocol==="http:"||u.protocol==="https:") && u.hostname.includes("."); }catch(err){}
-          if(!ok){ toast("Link inválido — cole um link completo (YouTube, Instagram, MP4 ou GIF)."); inp.focus(); return; }
-        }
-        if(url===(e.video||"")){ toast(url?"Esse já é o link atual ✓":"Este exercício já está sem link."); return; }
-        e.video=url; save(); render();
-        syncStudent(st,{silent:true}).then(ok=>{
-          toast(ok?(url?"🔗 Link do vídeo atualizado e salvo ✓":"Link removido e salvo.")
-            :"⚠️ Link atualizado só neste aparelho: "+(st.syncError||"toque em 💾 Salvar."));
-          if(url) oferecerSalvarNaBiblioteca(e.name, e.group, url);
-        });
-      };
-      saveVideo.onclick=salvarLink;
-      if(inp) inp.onkeydown=ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); salvarLink(); } };
-    }
+    bindVideoControls(card,st,e);
     const up=card.querySelector("[data-up]"), down=card.querySelector("[data-down]"), rem=card.querySelector("[data-remove-ex]");
     const idx=()=>cardDay.exercises.findIndex(x=>x.id===e.id);
     if(up) up.onclick=()=>{const i=idx(); if(i>0) moverExercicio(st,cardDay,i,i-1);};
