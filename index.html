@@ -790,7 +790,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=27 PACOTE ÚNICO (tudo do atualizar=26 — alunos em ordem alfabética com aba para minimizar ao lado; Evolução por grupamento só com minimizar, sem mudar a ordem; cintura da Evolução corporal lê perímetro da avaliação em qualquer formato salvo e o botão nunca fica morto; Evolução enxuta sem KPI duplicado e com seção secundária recolhida, sem perder dado — JUNTO com GIFs de execução dos exercícios já prescritos aos alunos, cadastrados na biblioteca de mídia e reutilizáveis ao montar treinos; um upload só)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=28 PACOTE ÚNICO (tudo do atualizar=27 — GIF/vídeo em todos os exercícios dos alunos: casamento de nome tolerante a variação real, catálogo ampliado auditado e quadros .png que o CDN realmente serve — JUNTO com tudo do atualizar=26 — alunos em ordem alfabética com aba para minimizar ao lado; Evolução por grupamento só com minimizar, sem mudar a ordem; cintura da Evolução corporal lê perímetro da avaliação em qualquer formato salvo e o botão nunca fica morto; Evolução enxuta sem KPI duplicado e com seção secundária recolhida, sem perder dado — JUNTO com GIFs de execução dos exercícios já prescritos aos alunos, cadastrados na biblioteca de mídia e reutilizáveis ao montar treinos; um upload só)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -1339,61 +1339,153 @@ function libraryEntryFor(name){
   const k=normExName(name); if(!k) return null;
   return videoLibrary().find(x=>normExName(x.name)===k) || null;
 }
-function libraryVideoFor(name){ const x=libraryEntryFor(name); return x ? (x.video||"") : ""; }
-/* ---------- GIFs padrão de execução (atualizar=27) ----------
-   Só exercícios JÁ prescritos aos alunos nos modelos do app (BASE +
-   Full Body Misto 4x + Abdução na polia) — nenhum exercício novo.
-   Fonte: Workout Guide, de Bryl Lim (arte derivada de Everkinetic /
-   Greg Priday), 3 quadros por exercício em loop tipo GIF, licença
-   CC BY-SA 4.0 (uso comercial ok com crédito; adaptações na mesma
-   licença). Arte sem alteração; só apresentamos os 3 quadros em
-   sequência. Servidos por CDN com versão fixa (jsDelivr/npm
+function libraryVideoFor(name){
+  const exata=libraryEntryFor(name);
+  if(exata && exata.video) return exata.video;
+  /* atualizar=28: vídeo da biblioteca casa também pela variação real do
+     nome (ex.: biblioteca "Remada baixa" entra em "Remada Baixa
+     Triângulo"). Só leitura: não grava, não renomeia a entrada e não
+     sobrescreve vídeo salvo no exercício (quem chama só usa se vazio). */
+  const gif=defaultGifFor(name);
+  if(gif){
+    const x=videoLibrary().find(v=>v.video && (defaultGifFor(v.name)||{}).slug===gif.slug);
+    if(x) return x.video||"";
+  }
+  return exata ? (exata.video||"") : "";
+}
+/* ---------- GIFs padrão de execução (atualizar=28) ----------
+   TODOS os exercícios dos alunos: modelos BASE + Full Body Misto 4x +
+   biblioteca de exercícios do app (EXERCISE_LIBRARY) + variações reais
+   prováveis de nome. Fonte: Workout Guide, de Bryl Lim (arte derivada
+   de Everkinetic / Greg Priday), 3 quadros por exercício em loop tipo
+   GIF, licença CC BY-SA 4.0 (uso comercial ok com crédito; adaptações
+   na mesma licença). Arte sem alteração; só apresentamos os 3 quadros
+   em sequência. Servidos por CDN com versão fixa (jsDelivr/npm
    @bryllim/workout-guide@1.0.0), NADA embutido no arquivo único.
-   Leve: lista mostra 1 quadro (thumbnail, loading=lazy); os 3 quadros
-   do loop só carregam ao abrir o GIF/execução (data-src + ontoggle).
-   Sem GIF (de propósito, para não confundir máquina — Ruan acrescenta
-   depois pelo campo de vídeo/GIF): Remada triângulo e Remada aberta
-   (remador), sem desenho fiel localizado na fonte livre.
+   atualizar=28 corrige o 27: o pacote serve os quadros em .png (o
+   .svg do 27 retornava 404 no CDN e o GIF sumia) e dois slugs estavam
+   errados (remada baixa é "seated-row"; desenvolvimento com halteres
+   é "seated-dumbbell-press") — slugs conferidos no manifest.json do
+   pacote 1.0.0. Leve: lista mostra 1 quadro (thumbnail, loading=lazy);
+   os 3 quadros do loop só carregam ao abrir o GIF/execução
+   (data-src + ontoggle), sem preload.
+   Casamento tolerante à variação real do nome: acento, caixa,
+   numeração ("2. Remada..."), pontuação, ordem das palavras,
+   sinônimos e qualificadores conhecidos (aliases abaixo). Na dúvida
+   NÃO casa (não confundir máquina/exercício): ficam sem GIF, para o
+   Ruan acrescentar pelo campo de vídeo/GIF, os sem desenho fiel
+   confirmado na fonte: Remada aberta (remador), Puxada supinada,
+   Hip thrust na máquina, Elevação pélvica unilateral, Flexora em pé,
+   Elíptico (transport), Escada (simulador), Bicicleta ergométrica e
+   Exercício livre.
    NÃO grava no banco nem cria pendência: é padrão por nome. O vídeo/
    GIF do treinador (exercício ou biblioteca) sempre prevalece; ao
-   excluir o dele da biblioteca, o GIF padrão volta sozinho. Para
-   acrescentar/trocar depois: cole o link de vídeo ou GIF no campo do
-   exercício ou na biblioteca (mesmo campo de sempre). */
+   excluir o dele da biblioteca, o GIF padrão volta sozinho. */
 const GIF_CDN="https://cdn.jsdelivr.net/npm/@bryllim/workout-guide@1.0.0/assets/";
+/* [nome, grupamento, slug na fonte, aliases de variação real] */
 const DEFAULT_GIFS=[
- ["Agachamento no Smith","Quadríceps","smith-machine-squat"],
- ["Leg press 45°","Quadríceps","leg-press"],
- ["Leg press","Quadríceps","leg-press"],
- ["Cadeira extensora","Quadríceps","leg-extension"],
- ["Agachamento hack","Quadríceps","hack-squat"],
- ["Agachamento búlgaro","Quadríceps","bulgarian-split-squat"],
- ["Elevação pélvica","Glúteo","hip-thrust"],
- ["Búlgaro com halteres","Glúteo","bulgarian-split-squat"],
- ["Cadeira abdutora","Glúteo","hip-abduction-machine"],
- ["Abdução na polia","Glúteo","cable-standing-hip-abduction"],
- ["Terra sumô","Glúteo","sumo-deadlift"],
- ["Levantamento terra","Posterior","deadlift"],
- ["Stiff","Posterior","romanian-deadlift"],
- ["Cadeira flexora","Posterior","seated-leg-curl"],
- ["Puxada alta","Costas","lat-pulldown"],
- ["Puxada ampla","Costas","wide-grip-lat-pulldown"],
- ["Remada baixa","Costas","seated-cable-row"],
- ["Pulldown braços estendidos","Costas","straight-arm-pulldown"],
- ["Voador (peck deck)","Peitoral","pec-deck"],
- ["Supino reto com halteres","Peitoral","dumbbell-bench-press"],
- ["Desenvolvimento com halteres","Ombros","dumbbell-seated-shoulder-press"],
- ["Desenvolvimento máquina","Ombros","machine-shoulder-press"],
- ["Elevação lateral","Ombros","lateral-raise"],
- ["Rosca direta com halteres","Bíceps","bicep-curl"],
- ["Rosca bíceps","Bíceps","bicep-curl"],
- ["Tríceps na polia","Tríceps","tricep-pushdown"],
- ["Rosca tríceps","Tríceps","tricep-pushdown"],
- ["Panturrilha em pé","Panturrilha","standing-calf-raise"],
- ["Prancha","Abdômen","plank"]
-].map(([name,group,slug])=>({name,group,slug}));
+ ["Agachamento livre","Quadríceps","squat",["agachamento","agachamento com barra","agachamento barra","back squat","squat"]],
+ ["Agachamento no Smith","Quadríceps","smith-machine-squat",["agachamento smith","smith","agachamento guiado","agachamento barra guiada"]],
+ ["Leg press 45°","Quadríceps","leg-press",["leg press","leg press 45","leg press 45 graus"]],
+ ["Agachamento hack","Quadríceps","hack-squat",["hack","hack machine","hack squat"]],
+ ["Cadeira extensora","Quadríceps","leg-extension",["extensora","cadeira extensora unilateral","extensora unilateral"]],
+ ["Afundo com halteres","Quadríceps","forward-lunge",["afundo","afundo halter","lunge"]],
+ ["Passada caminhando","Quadríceps","walking-lunge",["passada","afundo caminhando","walking lunge"]],
+ ["Agachamento búlgaro","Quadríceps","bulgarian-split-squat",["búlgaro","búlgaro com halteres","afundo búlgaro"]],
+ ["Sissy squat","Quadríceps","sissy-squat",["agachamento sissy"]],
+ ["Elevação pélvica","Glúteo","hip-thrust",["hip thrust","elevação pélvica com barra","hip thrust com barra"]],
+ ["Cadeira abdutora","Glúteo","hip-abduction-machine",["abdutora","abdução na cadeira","abdução na máquina"]],
+ ["Abdução na polia","Glúteo","cable-standing-hip-abduction",["abdução no cabo","abdução de quadril na polia"]],
+ ["Coice na polia","Glúteo","cable-kickback",["coice no cabo","kickback na polia","extensão de quadril na polia"]],
+ ["Agachamento sumô","Glúteo","dumbbell-sumo-squat",["agachamento sumô com halter","sumô com halter"]],
+ ["Terra sumô","Glúteo","sumo-deadlift",["levantamento terra sumô","sumo deadlift"]],
+ ["Levantamento terra","Posterior","deadlift",["terra","terra convencional","deadlift"]],
+ ["Stiff","Posterior","romanian-deadlift",["stiff com barra","stiff com halteres","terra romeno","levantamento terra romeno","romanian deadlift","rdl"]],
+ ["Stiff unilateral","Posterior","single-leg-romanian-deadlift",["terra romeno unilateral","stiff uma perna"]],
+ ["Mesa flexora","Posterior","lying-leg-curl",["flexora deitada","mesa flexora unilateral"]],
+ ["Cadeira flexora","Posterior","seated-leg-curl",["flexora sentada","cadeira flexora unilateral"]],
+ ["Good morning","Posterior","good-morning",["good morning com barra"]],
+ ["Nordic hamstring","Posterior","nordic-hamstring-curl",["nordic","flexão nórdica","nórdico"]],
+ ["Puxada alta","Costas","lat-pulldown",["puxada frente","puxada na polia alta","lat pulldown","puxada alta com barra"]],
+ ["Puxada ampla","Costas","wide-grip-lat-pulldown",["puxada aberta","puxada alta ampla","puxada alta aberta","puxada pegada aberta"]],
+ ["Puxada fechada","Costas","close-grip-lat-pulldown",["puxada triângulo","puxada alta triângulo","puxada pegada fechada","puxada neutra"]],
+ ["Remada baixa","Costas","seated-row",["remada baixa triângulo","remada triângulo","remada baixa com triângulo","remada sentada","remada sentada na polia baixa","remada na polia baixa","remada baixa na polia","seated cable row"]],
+ ["Remada curvada","Costas","barbell-row",["remada curvada com barra","remada com barra","barbell row"]],
+ ["Remada curvada com halteres","Costas","dumbbell-bent-over-row",["remada curvada halter"]],
+ ["Remada unilateral","Costas","one-arm-dumbbell-row",["remada unilateral com halter","remada serrote","serrote"]],
+ ["Remada cavalinho","Costas","t-bar-row",["cavalinho","remada t-bar","t-bar row"]],
+ ["Remada máquina","Costas","machine-row",["remada articulada","remada máquina articulada"]],
+ ["Remada apoiada","Costas","chest-supported-row",["remada com apoio","remada apoiada no banco","chest supported row"]],
+ ["Pulldown braços estendidos","Costas","straight-arm-pulldown",["pulldown","pull down","pullover na polia","pulldown reto","straight arm pulldown"]],
+ ["Barra fixa","Costas","pull-up",["pull up","barra fixa pronada"]],
+ ["Face pull","Costas","face-pull",["facepull"]],
+ ["Supino reto com barra","Peitoral","bench-press",["supino","supino com barra","supino reto","bench press"]],
+ ["Supino reto com halteres","Peitoral","dumbbell-bench-press",["supino com halteres","supino halter"]],
+ ["Supino inclinado com halteres","Peitoral","incline-dumbbell-press",["supino inclinado halter"]],
+ ["Supino inclinado com barra","Peitoral","incline-bench-press",["supino inclinado","supino inclinado barra"]],
+ ["Voador (peck deck)","Peitoral","pec-deck",["voador","peck deck","voador máquina","crucifixo máquina","voador peitoral"]],
+ ["Crucifixo na polia","Peitoral","cable-fly",["crucifixo no cabo","fly na polia"]],
+ ["Flexão de braço","Peitoral","push-up",["flexão","flexão no solo","push up"]],
+ ["Supino máquina","Peitoral","machine-chest-press",["chest press","supino máquina articulado"]],
+ ["Desenvolvimento com halteres","Ombros","seated-dumbbell-press",["desenvolvimento halter","desenvolvimento sentado com halteres"]],
+ ["Desenvolvimento máquina","Ombros","machine-shoulder-press",["desenvolvimento na máquina"]],
+ ["Elevação lateral","Ombros","lateral-raise",["elevação lateral com halteres","lateral com halteres"]],
+ ["Elevação lateral na polia","Ombros","cable-lateral-raise",["elevação lateral no cabo","lateral na polia"]],
+ ["Elevação frontal","Ombros","front-raise",["elevação frontal com halteres"]],
+ ["Crucifixo inverso","Ombros","rear-delt-fly",["crucifixo inverso com halteres","posterior de ombro com halteres"]],
+ ["Voador inverso","Ombros","reverse-pec-deck",["peck deck inverso","crucifixo inverso na máquina"]],
+ ["Remada alta","Ombros","upright-row",["remada alta com barra","upright row"]],
+ ["Rosca direta com halteres","Bíceps","bicep-curl",["rosca bíceps","rosca com halteres","rosca direta","rosca alternada","rosca alternada com halteres","bicep curl"]],
+ ["Rosca direta na barra","Bíceps","ez-bar-curl",["rosca com barra","rosca barra w","rosca ez","rosca direta barra w"]],
+ ["Rosca martelo","Bíceps","hammer-curl",["martelo","rosca martelo com halteres"]],
+ ["Rosca Scott","Bíceps","preacher-curl",["scott","rosca scott com barra","rosca scott com halteres"]],
+ ["Rosca na polia","Bíceps","cable-curl",["rosca no cabo","rosca bíceps na polia"]],
+ ["Tríceps na polia","Tríceps","tricep-pushdown",["rosca tríceps","tríceps no cabo","pushdown","extensão de tríceps na polia","tríceps barra reta"]],
+ ["Tríceps corda","Tríceps","rope-tricep-pushdown",["tríceps corda na polia","pushdown corda"]],
+ ["Tríceps testa","Tríceps","skull-crusher",["testa","tríceps testa com barra","skull crusher"]],
+ ["Tríceps francês","Tríceps","overhead-tricep-extension",["francês","tríceps francês com halter","extensão de tríceps acima da cabeça"]],
+ ["Mergulho no banco","Tríceps","bench-dip",["mergulho banco","dip no banco","tríceps no banco"]],
+ ["Tríceps coice","Tríceps","tricep-kickback",["coice de tríceps","kickback de tríceps"]],
+ ["Panturrilha em pé","Panturrilha","standing-calf-raise",["panturrilha em pé na máquina","gêmeos em pé","elevação de panturrilha em pé"]],
+ ["Panturrilha sentado","Panturrilha","seated-calf-raise",["panturrilha sentada","gêmeos sentado"]],
+ ["Panturrilha no leg press","Panturrilha","leg-press-calf-raise",["panturrilha leg press"]],
+ ["Panturrilha unilateral","Panturrilha","single-leg-calf-raise",["panturrilha unilateral em pé"]],
+ ["Prancha","Abdômen","plank",["prancha abdominal","prancha isométrica"]],
+ ["Abdominal supra","Abdômen","crunch",["crunch","abdominal curto"]],
+ ["Abdominal infra","Abdômen","reverse-crunch",["abdominal reverso"]],
+ ["Abdominal na polia","Abdômen","cable-crunch",["abdominal no cabo"]],
+ ["Elevação de pernas","Abdômen","hanging-leg-raise",["abdominal suspenso","elevação de pernas na barra"]],
+ ["Russian twist","Abdômen","russian-twist",["torção russa"]],
+ ["Esteira","Aeróbico","treadmill-incline-walk",["caminhada inclinada","esteira inclinada","caminhada na esteira"]],
+ ["Corrida","Aeróbico","running",["corrida na esteira"]],
+ ["Remo ergômetro","Aeróbico","rowing",["remo","rowing"]],
+ ["Pular corda","Aeróbico","jump-rope",["jump rope"]],
+ ["Air bike","Aeróbico","assault-bike",["assault bike","airbike"]]
+].map(([name,group,slug,aliases])=>({name,group,slug,aliases:aliases||[]}));
+/* Chave de casamento: sem acento/caixa/numeração/pontuação, sem
+   palavras de ligação, sinônimos óbvios e ordem livre. Só casa se o
+   conjunto de palavras for exatamente um nome/alias conhecido —
+   palavra a mais que muda a máquina (unilateral, máquina, inclinado,
+   supinada, aberta/remador...) impede o casamento errado. */
+const GIF_STOPWORDS=new Set(["com","na","no","em","de","da","do","das","dos","para","a","o","as","os","e","ao","à"]);
+const GIF_SYNONYMS={halteres:"halter",cabo:"polia",guiado:"smith",guiada:"smith",articulada:"articulado",sentada:"sentado",deitada:"deitado",gêmeos:"panturrilha",gemeos:"panturrilha"};
+function gifNameKey(name){
+  const tokens=normExName(name).replace(/[^a-z0-9]+/g," ").split(" ")
+    .filter(t=>t && !GIF_STOPWORDS.has(t) && !/^\d+$/.test(t))
+    .map(t=>GIF_SYNONYMS[t]||t);
+  return [...new Set(tokens)].sort().join(" ");
+}
+const GIF_BY_KEY=(()=>{
+  const map=new Map();
+  DEFAULT_GIFS.forEach(g=>[g.name,...g.aliases].forEach(n=>{
+    const k=gifNameKey(n);
+    if(k && !map.has(k)) map.set(k,g);
+  }));
+  return map;
+})();
 function defaultGifFor(name){
-  const k=normExName(name); if(!k) return null;
-  return DEFAULT_GIFS.find(x=>normExName(x.name)===k) || null;
+  const k=gifNameKey(name); if(!k) return null;
+  return GIF_BY_KEY.get(k) || null;
 }
 function isGifImageUrl(url){ return /\.(gif|webp|png|jpe?g|svg)($|\?)/i.test(String(url||"")); }
 const GIF_CREDIT_HTML=`<p class="muted gif-credit">GIF: ilustrações de <a href="https://github.com/bryllim/workout-guide" target="_blank" rel="noopener">Bryl Lim (Workout Guide)</a>, arte derivada de <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>, licença <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>`;
@@ -1404,12 +1496,12 @@ function exerciseThumbHtml(e){
   if(url) return isGifImageUrl(url)
     ? `<span class="ex-thumb"><img loading="lazy" decoding="async" src="${esc(url)}" alt="" onerror="this.parentNode.remove()"></span>` : "";
   const g=defaultGifFor(e.name); if(!g) return "";
-  return `<span class="ex-thumb" data-gif-thumb="${esc(g.slug)}"><img loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-2.svg" alt="" onerror="this.parentNode.remove()"></span>`;
+  return `<span class="ex-thumb" data-gif-thumb="${esc(g.slug)}"><img loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-2.png" alt="" onerror="this.parentNode.remove()"></span>`;
 }
 /* Loop tipo GIF (3 quadros). defer=true: quadros só carregam quando o
    <details> abre (ontoggle troca data-src por src). */
 function gifAnimHtml(g,name,defer){
-  const imgs=[1,2,3].map(n=>`<img ${defer?`data-src="${GIF_CDN}${g.slug}/frame-${n}.svg"`:`loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-${n}.svg"`} alt="" onerror="var p=this.closest('.gif-anim');if(p)p.remove()">`).join("");
+  const imgs=[1,2,3].map(n=>`<img ${defer?`data-src="${GIF_CDN}${g.slug}/frame-${n}.png"`:`loading="lazy" decoding="async" src="${GIF_CDN}${g.slug}/frame-${n}.png"`} alt="" onerror="var p=this.closest('.gif-anim');if(p)p.remove()">`).join("");
   return `<span class="gif-anim" data-gif-anim="${esc(g.slug)}" role="img" aria-label="GIF de execução de ${esc(name||g.name)}">${imgs}</span>`;
 }
 const GIF_DETAILS_TOGGLE=`ontoggle="if(this.open)this.querySelectorAll('img[data-src]').forEach(function(i){i.src=i.dataset.src;i.removeAttribute('data-src')})"`;
@@ -1594,7 +1686,8 @@ async function propagateLibraryVideo(name, newUrl, oldUrl){
       const cur=String(e.video||"").trim();
       if(!cur || cur===newUrl) return;
       const sameOld=!!oldUrl && cur===oldUrl;
-      const sameNameGallery=!!k && normExName(e.name)===k && isGalleryVideo(cur);
+      const gifNome=defaultGifFor(name);
+      const sameNameGallery=!!k && (normExName(e.name)===k || (gifNome && (defaultGifFor(e.name)||{}).slug===gifNome.slug)) && isGalleryVideo(cur);
       if(sameOld || sameNameGallery){ e.video=newUrl; touched=true; }
     }));
     if(touched) changed.push(st);
@@ -1637,12 +1730,17 @@ async function uploadGalleryVideo(file, name, group, onStatus){
 }
 function swapLibraryOptions(group, currentName){
   const own=videoLibrary().filter(x=>(x.group||"Outro")===group);
-  const names=[...(EXERCISE_LIBRARY[group]||[])];
-  /* Exercícios prescritos com GIF padrão entram como opção reutilizável
-     ao montar/substituir (não é catálogo novo: são os dos alunos). */
-  DEFAULT_GIFS.filter(x=>x.group===group).forEach(x=>{
-    if(!names.some(n=>normExName(n)===normExName(x.name))) names.push(x.name); });
-  own.forEach(x=>{ if(!names.some(n=>normExName(n)===normExName(x.name))) names.push(x.name); });
+  const names=[];
+  /* Sem duplicar o mesmo exercício com nome variante (Hack machine ×
+     Agachamento hack): a chave é o GIF canônico, senão o nome exato. */
+  const chaveNome=n=>{ const g=defaultGifFor(n); return g?"gif:"+g.slug:"nome:"+normExName(n); };
+  const vistos=new Set();
+  const acrescentar=n=>{ const k=chaveNome(n); if(!vistos.has(k)){ vistos.add(k); names.push(n); } };
+  (EXERCISE_LIBRARY[group]||[]).forEach(acrescentar);
+  /* Exercícios com GIF padrão entram como opção reutilizável ao
+     montar/substituir (são os dos alunos/biblioteca do app). */
+  DEFAULT_GIFS.filter(x=>x.group===group).forEach(x=>acrescentar(x.name));
+  own.forEach(x=>acrescentar(x.name));
   return names.map(n=>{
     const hasVideo=!!libraryVideoFor(n);
     const mark=hasVideo?" ▶":(defaultGifFor(n)?" 🎞️":"");
@@ -5958,13 +6056,13 @@ function bibliotecaGifsHtml(){
   const list=DEFAULT_GIFS
     .filter(x=>(!bibliotecaGrupo || x.group===bibliotecaGrupo) && (!q || normExName(x.name).includes(q)))
     .sort((a,b)=>a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
-  let html=`<h3 class="lib-gifs-title">🎞️ GIFs padrão dos exercícios dos alunos</h3>
+  let html=`<h3 class="lib-gifs-title">🎞️ GIFs padrão de todos os exercícios</h3>
   <p class="muted">Já entram sozinhos na prescrição e na execução quando o nome casa — para a aluna identificar a máquina/exercício. Thumbnail leve na lista; o loop só carrega ao abrir. Para trocar um deles pelo seu vídeo/GIF, toque em “Trocar pelo meu” e cole o link (ou envie da galeria): o seu prevalece, e excluir o seu traz o GIF padrão de volta.</p>`;
   if(!list.length) return html+`<p class="muted">Nenhum GIF padrão encontrado.</p>`+GIF_CREDIT_HTML;
   let grupoAtual=null;
   list.forEach(x=>{
     if(x.group!==grupoAtual){ grupoAtual=x.group; html+=`<h3 class="lib-group">${esc(grupoAtual)}</h3>`; }
-    const meu=libraryEntryFor(x.name);
+    const meu=libraryVideoFor(x.name);
     html+=`<div class="list-item lib-item" data-lib-gif="${esc(x.slug)}">
       ${exerciseThumbHtml({name:x.name,video:""})}
       <div class="lib-main"><strong>${esc(x.name)}</strong> <span class="muted">${meu?"· substituído pelo seu vídeo/GIF":"· GIF padrão"}</span><br>
@@ -6625,7 +6723,7 @@ function planejamentoHtml(st){
     ${WEEKDAYS.map((w,i)=>`<tr><td>${w}</td><td>${esc(weekDayName(st,i))}</td></tr>`).join("")}</table></section>
   ${st.days.map(d=>`<section class="print-day"><h2>${esc(d.name)}${st.week.some(e=>dayForWeekEntry(st,e)===d)?" — "+WEEKDAYS.filter((w,wi)=>dayForWeekEntry(st,st.week[wi])===d).join(", "):""}</h2>
     <table><tr><th>Exercício</th><th class="pdf-col-group">Grupamento</th><th>Séries</th><th>Reps</th><th>Descanso</th><th>Método</th><th class="pdf-col-video">Vídeo</th></tr>
-    ${d.exercises.map(e=>{const v=safeHttpUrl(e.video);return `<tr><td>${esc(e.name)}</td><td class="pdf-col-group">${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td class="pdf-col-video">${v?`<a href="${esc(v)}" target="_blank" rel="noopener">${isGifImageUrl(v)?"🎞️ GIF":"▶ Vídeo"}</a>`:(defaultGifFor(e.name)?"🎞️ GIF no app":"sem link")}</td></tr>`;}).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
+    ${d.exercises.map(e=>{const v=safeHttpUrl(e.video)||safeHttpUrl(libraryVideoFor(e.name));return `<tr><td>${esc(e.name)}</td><td class="pdf-col-group">${esc(e.group)}</td><td>${e.sets}</td><td>${isTimed(e)?"⏱️ "+fmtDuration(durationOf(e)):esc(e.reps)}</td><td>${e.rest}s</td><td>${esc(e.method)}</td><td class="pdf-col-video">${v?`<a href="${esc(v)}" target="_blank" rel="noopener">${isGifImageUrl(v)?"🎞️ GIF":"▶ Vídeo"}</a>`:(defaultGifFor(e.name)?"🎞️ GIF no app":"sem link")}</td></tr>`;}).join("")||'<tr><td colspan="7">Sem exercícios neste dia.</td></tr>'}</table></section>`).join("")}`;
 }
 function pdfTexto(s){
   return String(s??"").replace(/[—–]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'")
