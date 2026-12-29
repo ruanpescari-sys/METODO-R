@@ -347,6 +347,9 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .today-swap-panel select,.today-swap-panel input{width:100%;margin-top:4px}
 .today-swap-actions{gap:8px;flex-wrap:wrap;margin-top:8px}
 .today-swap-actions .btn{min-height:44px}
+/* atualizar=37: evolução do exercício no card da lista (aluno) */
+.list-evo-panel{border:1px solid var(--line);border-radius:13px;padding:12px;margin:8px 0;background:#0d1d33}
+.list-evo-title{margin:0 0 6px;font-weight:800;color:var(--gold)}
 .exec-card{padding:16px 14px 18px}
 .exec-top{display:flex;align-items:center;gap:10px}
 .exec-title{flex:1;text-align:center}
@@ -816,7 +819,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=36 (base = atualizar=35 + duas mudanças aprovadas em 2026-12-29: 1) o ▶ ao lado do exercício na LISTA não abre mais a tela de execução duplicada — abre só o vídeo/GIF ali mesmo no card, um toque, sem aba nova; registrar série fica só na lista e a execução continua pelo botão "Executar treino"; 2) aluno troca o exercício por outro do MESMO grupamento só para aquele dia, com campo de observação — a prescrição não muda, no dia seguinte volta o original; a troca vai como comentário do exercício (sino do treinador) e as séries do dia registram o substituto; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=37 (base = atualizar=36 + duas mudanças aprovadas por Ruan em 2026-12-29, só no perfil do aluno: 1) o ▶ ao lado do exercício na LISTA abre a EVOLUÇÃO do exercício com gráfico ali mesmo no card (Volume/Peso máximo/Peso mínimo, mesmo componente do Progresso da execução), sem trocar de tela e sem abrir a execução duplicada — o vídeo/GIF continua acessível no card como na 36 e registrar série fica só na lista; para o treinador o ▶ continua abrindo só a mídia; 2) na troca "Máquina ocupada? Trocar só hoje" o aluno também pode ESCREVER o nome do exercício/máquina quando não estiver na lista do grupamento (texto livre, junto da observação) — troca só para hoje, prescrição intacta, séries do dia registram o nome escrito, treinador recebe troca+observação por comentário e o nome escrito NÃO entra na biblioteca; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -1128,6 +1131,7 @@ let evoMetric = "volume"; // volume | maximo | medio | minimo | tempo
 let bodyMetric = "weight"; // weight | bodyFat | leanMass | fatMass | waist (Evolução corporal: 1 gráfico)
 let evoPeriod = "ultimos"; // ultimos | 30 | 90 | tudo
 let evoSelectedDate = null; // exercício selecionado na aba Evolução (nome) // modo execução: {dayId, idx, tab:"series"|"comentarios"} // treinador: "dia" (abas por divisão) | "completo" (todos os dias juntos)
+let listaEvoAberta = ""; // atualizar=37: painel de evolução aberto na lista do aluno (alunoId:exercicioId)
 let collapsedPlanDays = new Set(); // planejamento completo: dias minimizados (chave alunoId:diaId)
 try{ collapsedPlanDays = new Set(JSON.parse(localStorage.getItem("metodoRcollapsedDays")||"[]")); }catch(e){}
 function saveCollapsedPlanDays(){ try{ localStorage.setItem("metodoRcollapsedDays", JSON.stringify([...collapsedPlanDays])); }catch(e){} }
@@ -1403,6 +1407,7 @@ function normalizeDb(db){
     t.grupo=String(t.grupo||"Outro").slice(0,40);
     t.obs=String(t.obs||"").trim().slice(0,300);
     t.original=String(t.original||"").slice(0,120);
+    t.manual=!!t.manual; // atualizar=37: nome escrito pelo aluno
   });
   db.logs=db.logs.filter(l=>validISODate(l.date));
   db.logs.forEach(l=>{ l.load=clampNum(l.load,0,2000,0); l.reps=Math.round(clampNum(l.reps,0,1000,0));
@@ -2227,11 +2232,12 @@ function opcoesTrocaHoje(e){
 function trocaHojeHtml(st,e){
   if(isTrainer()) return "";
   const t=trocaDeHoje(st,e);
-  const nota=t?`<div class="today-swap-note">⇄ <strong>Hoje:</strong> ${esc(t.nome)} no lugar de ${esc(t.original||e.name)}${t.obs?` · “${esc(t.obs)}”`:""}<br><span class="muted">Só para hoje — amanhã volta ${esc(t.original||e.name)}.</span></div>`:"";
+  const nota=t?`<div class="today-swap-note">⇄ <strong>Hoje:</strong> ${esc(t.nome)} no lugar de ${esc(t.original||e.name)}${t.obs?` · “${esc(t.obs)}”`:""}<br><span class="muted">Só para hoje${t.manual?" · escrito por você (não estava na lista)":""} — amanhã volta ${esc(t.original||e.name)}.</span></div>`:"";
   return `${nota}<button class="btn small today-swap-btn" data-troca-hoje-btn aria-expanded="false" title="Máquina ocupada? Troque por outro exercício de ${esc(e.group)}, só para hoje">⇄ ${t?"Trocar de novo / desfazer":"Máquina ocupada? Trocar só hoje"}</button>
   <div class="today-swap-panel hidden" data-troca-hoje-panel>
     <p class="muted swap-note">Outro exercício de <strong>${esc(e.group)}</strong>, só para hoje. Séries, reps, descanso e método continuam os mesmos — e o Ruan vê a troca com a sua observação.</p>
     <label>Exercício de hoje<select data-troca-hoje-select aria-label="Exercício substituto de hoje (${esc(e.group)})">${opcoesTrocaHoje(e)}</select></label>
+    <label>Ou escreva o exercício/máquina (se não estiver na lista)<input data-troca-hoje-manual maxlength="120" placeholder="Ex.: crossover na polia baixa" value="${esc(t&&t.manual?t.nome:"")}" aria-label="Escrever o exercício ou máquina de hoje"></label>
     <label>Observação<input data-troca-hoje-obs maxlength="300" placeholder="Ex.: máquina ocupada" value="${esc(t?t.obs:"")}" aria-label="Observação da troca de hoje"></label>
     <div class="row today-swap-actions">
       <button class="btn small primary" data-troca-hoje-aplicar>⇄ Trocar só hoje</button>
@@ -2260,20 +2266,24 @@ function bindTrocaHoje(root,st,e){
   const aplicar=panel.querySelector("[data-troca-hoje-aplicar]");
   if(aplicar) aplicar.onclick=async()=>{
     const sel=panel.querySelector("[data-troca-hoje-select]");
+    const manualInp=panel.querySelector("[data-troca-hoje-manual]");
     const obsInp=panel.querySelector("[data-troca-hoje-obs]");
-    const novoNome=sel?String(sel.value||"").trim():"";
-    if(!novoNome) return toast("Escolha o exercício de hoje.");
+    /* atualizar=37: nome escrito prevalece; vazio, vale o da lista.
+       Não entra na biblioteca — é só a troca de hoje. */
+    const nomeManual=manualInp?String(manualInp.value||"").trim().slice(0,120):"";
+    const novoNome=nomeManual||(sel?String(sel.value||"").trim():"");
+    if(!novoNome) return toast("Escolha na lista ou escreva o exercício de hoje.");
     if(normExName(novoNome)===normExName(e.name)) return toast("Esse já é o exercício de hoje.");
     const obs=obsInp?String(obsInp.value||"").trim().slice(0,300):"";
     const anterior=trocaDeHoje(st,e);
     DB.trocaHoje=DB.trocaHoje||{};
-    DB.trocaHoje[trocaHojeKey(st,e)]={nome:novoNome,grupo:e.group,obs,original:e.name,date:todayISO()};
+    DB.trocaHoje[trocaHojeKey(st,e)]={nome:novoNome,grupo:e.group,obs,original:e.name,date:todayISO(),manual:!!nomeManual};
     save(); render();
     toast("⇄ Hoje: "+novoNome+" no lugar de "+e.name+" ✓ Amanhã volta o original.");
     /* Treinador vê a troca + observação: comentário no exercício
        prescrito (sino + card), pelo caminho que já sincroniza. */
     if(!anterior || anterior.nome!==novoNome || anterior.obs!==obs)
-      await sendExerciseComment(st,e,"⇄ Troquei só hoje: "+e.name+" → "+novoNome+" ("+e.group+")"+(obs?". Observação: "+obs:"")+". Amanhã volto ao prescrito.");
+      await sendExerciseComment(st,e,"⇄ Troquei só hoje: "+e.name+" → "+novoNome+" ("+e.group+")"+(nomeManual?", escrito por mim — não estava na lista":"")+(obs?". Observação: "+obs:"")+". Amanhã volto ao prescrito.");
   };
   const desfazer=panel.querySelector("[data-troca-hoje-desfazer]");
   if(desfazer) desfazer.onclick=async()=>{
@@ -7782,6 +7792,22 @@ function inlineVideoHtml(url,name){
   return `<iframe class="video video-embed" title="${esc(titulo)}" src="${esc(url)}" allowfullscreen loading="lazy"></iframe><p class="muted">Se o vídeo não carregar aqui dentro, peça ao treinador o arquivo da galeria ou um link direto (MP4, GIF ou YouTube) — ele roda nesta mesma tela.</p>`;
 }
 function videoEmbed(url){ return inlineVideoHtml(url,""); }
+/* atualizar=37: evolução do exercício ali mesmo no card da lista do
+   aluno (▶), mesmo gráfico/métricas do Progresso da execução
+   (Volume/Peso máximo/Peso mínimo; aeróbico: Tempo), sem trocar de
+   tela. O vídeo/GIF continua no card (videoLinkRow, como na 36) e
+   registrar série continua só na lista. Sem registros, o componente
+   já mostra o estado vazio honesto. */
+function listaEvoHtml(st,e){
+  const aberta=listaEvoAberta===st.id+":"+e.id;
+  const metricaAntes=evoMetric;
+  const grafico=exerciseProgressHtml(st,e,
+    {name:e.name,group:e.group,timed:isTimed(e),duration:durationOf(e),ids:[e.id]},
+    {semSemana:true});
+  if(isTimed(e)) evoMetric=metricaAntes; // aeróbico não rouba a métrica dos outros cards
+  return `<div class="list-evo-panel${aberta?"":" hidden"}" data-evo-lista-panel>
+    <p class="list-evo-title">📈 Evolução — ${esc(e.name)}</p>${grafico}</div>`;
+}
 function exerciseCard(st,day,e,i){
   /* atualizar=36: para o aluno, o card mostra o exercício de HOJE
      (substituto do dia, se trocou); prescrição e id não mudam. */
@@ -7791,8 +7817,11 @@ function exerciseCard(st,day,e,i){
   const allComments=commentsForExercise(st,e); const comments=allComments.slice(-3);
   return `<div class="ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
     <div class="row ex-head">${exerciseThumbHtml(hoje)}<strong style="flex:1">${i+1}. ${esc(hoje.name)}</strong>
-    ${methodBadge(e)}<button class="btn small exec-open-btn" data-media-ex aria-label="Ver vídeo/GIF de ${esc(hoje.name)}" title="Ver vídeo/GIF aqui mesmo">▶</button>${exerciseOptionsButton(e)}</div>
+    ${methodBadge(e)}${isTrainer()
+      ?`<button class="btn small exec-open-btn" data-media-ex aria-label="Ver vídeo/GIF de ${esc(hoje.name)}" title="Ver vídeo/GIF aqui mesmo">▶</button>`
+      :`<button class="btn small exec-open-btn" data-evo-lista-btn aria-expanded="${listaEvoAberta===st.id+":"+e.id}" aria-label="Ver evolução de ${esc(e.name)}" title="Ver evolução (gráfico) aqui mesmo">▶</button>`}${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${prescriptionMetaText(e).replace(/^ · /,"")}${isTimed(e)?"":" · "}descanso ${e.rest}s${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
+    ${isTrainer()?"":listaEvoHtml(st,e)}
     ${trocaHojeHtml(st,e)}
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
@@ -8349,6 +8378,24 @@ function bindTreino(){
     det.open=!det.open;
     if(det.open) (det.scrollIntoView&&det.scrollIntoView({behavior:"smooth",block:"nearest"}));
   });
+  /* atualizar=37: ▶ do ALUNO na lista abre/fecha a evolução com
+     gráfico ali mesmo no card (um por vez), sem sair da lista e sem
+     abrir a execução duplicada. O estado fica em listaEvoAberta para
+     o painel continuar aberto ao trocar métrica/período (re-render). */
+  document.querySelectorAll("[data-evo-lista-btn]").forEach(b=>b.onclick=()=>{
+    const card=b.closest(".ex"); if(!card) return;
+    const panel=card.querySelector("[data-evo-lista-panel]"); if(!panel) return;
+    const abrir=panel.classList.contains("hidden");
+    document.querySelectorAll("[data-evo-lista-panel]").forEach(p=>p.classList.add("hidden"));
+    document.querySelectorAll("[data-evo-lista-btn]").forEach(x=>x.setAttribute("aria-expanded","false"));
+    listaEvoAberta=abrir?st.id+":"+card.dataset.ex:"";
+    if(abrir){
+      panel.classList.remove("hidden");
+      b.setAttribute("aria-expanded","true");
+      (panel.scrollIntoView&&panel.scrollIntoView({behavior:"smooth",block:"nearest"}));
+    }
+  });
+  bindExerciseProgress(st); // métrica/período/ponto do gráfico na lista
   const acrescentarExercicio=()=>{ if(day) acrescentarExercicioEm(day); };
   const addEx=$("#addExercise"); if(addEx) addEx.onclick=acrescentarExercicio;
   document.querySelectorAll(".ex").forEach(card=>{
@@ -9056,10 +9103,12 @@ function exerciseProgressHtml(st,ex,selOpt,opts){
 }
 function bindExerciseProgress(st){
   const rerender=()=>{
-    const card=document.querySelector("#exEvolutionCard");
+    const card=document.querySelector("#exEvolutionCard")||
+      document.querySelector("[data-evo-lista-panel]:not(.hidden)");
     const top=card?card.getBoundingClientRect().top:null;
     render();
-    const card2=document.querySelector("#exEvolutionCard");
+    const card2=document.querySelector("#exEvolutionCard")||
+      document.querySelector("[data-evo-lista-panel]:not(.hidden)");
     if(card2&&top!==null) window.scrollBy(0,card2.getBoundingClientRect().top-top);
   };
   document.querySelectorAll("[data-evo-metric]").forEach(b=>b.onclick=()=>{ evoMetric=b.dataset.evoMetric; rerender(); });
