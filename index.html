@@ -819,7 +819,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=37 (base = atualizar=36 + duas mudanças aprovadas por Ruan em 2026-12-29, só no perfil do aluno: 1) o ▶ ao lado do exercício na LISTA abre a EVOLUÇÃO do exercício com gráfico ali mesmo no card (Volume/Peso máximo/Peso mínimo, mesmo componente do Progresso da execução), sem trocar de tela e sem abrir a execução duplicada — o vídeo/GIF continua acessível no card como na 36 e registrar série fica só na lista; para o treinador o ▶ continua abrindo só a mídia; 2) na troca "Máquina ocupada? Trocar só hoje" o aluno também pode ESCREVER o nome do exercício/máquina quando não estiver na lista do grupamento (texto livre, junto da observação) — troca só para hoje, prescrição intacta, séries do dia registram o nome escrito, treinador recebe troca+observação por comentário e o nome escrito NÃO entra na biblioteca; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=38 (base = atualizar=37 + mudanças aprovadas por Ruan em 2026-12-29, só no perfil do aluno: 1) aba Evolução do aluno sem evolução por exercício e sem evolução corporal — fica a evolução semanal com as séries PLANEJADAS na semana por grupamento (realizado só como referência pequena) + histórico de treinos; o gráfico por exercício continua no ▶ da lista (37) e a Evolução do treinador não muda; 2) nova aba Avaliação do aluno (Hoje/Evolução/Avaliação/Chat/Check-in): anamnese que ele responde inicialmente, evolução corporal, % de gordura e massa magra para ele VER — medidas/%/massa são lançados só pelo treinador, aluno não edita; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -5995,15 +5995,14 @@ function bindPostural(st){
 /* ---------- Render ---------- */
 /* Barra enxuta (limpeza aprovada): treinador sem Início duplicado —
    Alunos já traz lista/busca/atenção; Divisões e Vídeos moram no Mais.
-   Aluno com 4 abas: a Avaliação dele fica dentro da Evolução. */
+   Aluno com 5 abas (atualizar=38): Avaliação ganhou aba própria. */
 const TABS_TRAINER=[["alunos","Alunos"],["treino","Treino"],["avaliacao","Avaliação"],["chat","Chat"],["progresso","Evolução"],["acompanhamento","Check-in"],["mais","Mais"]];
-const TABS_STUDENT=[["treino","Hoje"],["progresso","Evolução"],["chat","Chat"],["acompanhamento","Check-in"]];
+const TABS_STUDENT=[["treino","Hoje"],["progresso","Evolução"],["avaliacao","Avaliação"],["chat","Chat"],["acompanhamento","Check-in"]];
 function normalizeTab(){
   if(isTrainer()){
     if(currentTab==="painel") currentTab="alunos";
   }else if(session){
-    if(currentTab==="avaliacao") currentTab="progresso";
-    else if(["painel","alunos","divisoes","biblioteca","mais","importar","cobranca"].includes(currentTab)) currentTab="treino";
+    if(["painel","alunos","divisoes","biblioteca","mais","importar","cobranca"].includes(currentTab)) currentTab="treino";
   }
 }
 function unreadChatCount(){
@@ -6069,8 +6068,8 @@ function render(opts){
   else if(currentTab==="importar") el.innerHTML=viewImportarPdf(), bindImportarPdf();
   else if(currentTab==="treino") el.innerHTML=viewTreino(), bindTreino();
   else if(currentTab==="chat") el.innerHTML=viewChat(), bindChat();
-  else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); const pst=student(); if(pst && !isTrainer()) bindAvaliacao({skipRefresh:true}); drawCharts(); }
-  else if(currentTab==="avaliacao") el.innerHTML=viewAvaliacao(), bindAvaliacao();
+  else if(currentTab==="progresso"){ el.innerHTML=viewProgresso(); drawCharts(); }
+  else if(currentTab==="avaliacao"){ el.innerHTML=viewAvaliacao(); bindAvaliacao(); drawCharts(); }
   else if(currentTab==="acompanhamento") el.innerHTML=viewAcomp(), bindAcomp();
   else if(currentTab==="cobranca") el.innerHTML=viewCobranca(), bindCobranca();
   else { currentTab=isTrainer()?"alunos":"treino"; el.innerHTML=isTrainer()?viewAlunos():viewTreino(); isTrainer()?bindAlunos():bindTreino(); }
@@ -6108,10 +6107,8 @@ function bindShortcuts(){
   document.querySelectorAll("[data-goto]").forEach(b=>b.onclick=()=>{
     if(b.dataset.student && b.dataset.student!==currentStudentId){ currentStudentId=b.dataset.student; execState=null; execCommentPrefill=""; }
     selectedDayIdx=null; evalDraft=null; planViewMode="dia";
-    const irAvaliacaoAluno=!isTrainer() && b.dataset.goto==="avaliacao";
-    currentTab=irAvaliacaoAluno?"progresso":b.dataset.goto; render();
-    const alvo=irAvaliacaoAluno?document.querySelector("#avaliacaoAluno"):null;
-    if(alvo) (alvo.scrollIntoView&&alvo.scrollIntoView({behavior:"smooth",block:"start"})); else window.scrollTo(0,0);
+    currentTab=b.dataset.goto; render();
+    window.scrollTo(0,0);
   });
 }
 
@@ -8791,7 +8788,9 @@ function bodyChartsHtml(st){
   ).join("")}</div>`;
   if(!d.length){
     const vazio=key==="waist"
-      ? "Sem medida de cintura ainda. Registre em Avaliação → Perímetros (cm) → Cintura e ela aparece aqui."
+      ? (isTrainer()
+        ? "Sem medida de cintura ainda. Registre em Avaliação → Perímetros (cm) → Cintura e ela aparece aqui."
+        : "Sem medida de cintura ainda. Quando o Ruan registrar suas medidas, ela aparece aqui.")
       : "Sem "+label.toLowerCase()+" registrado ainda. O gráfico aparece aqui após as avaliações.";
     return `<div class="card" id="bodyEvolutionCard"><h2>📈 Evolução corporal</h2>
     <div class="evo-head"><div><h3 class="evo-metric-title">${title}</h3></div></div>
@@ -9076,6 +9075,39 @@ function weeklyVolumeHtml(st){
   </div>`;
 }
 
+/* Evolução semanal do ALUNO (atualizar=38): foco nas séries
+   PLANEJADAS na semana por grupamento (programação seg–dom × séries
+   prescritas). Realizado entra só como referência pequena. Sem
+   evolução por exercício aqui — ela continua no ▶ da lista (37). */
+function evolucaoSemanalAlunoHtml(st){
+  normalizeStudentWeek(st);
+  const d=weeklyVolumeData(st);
+  const grupos=d.groups.filter(g=>g.prescribedSets>0)
+    .sort((a,b)=>(b.prescribedSets-a.prescribedSets)||a.group.localeCompare(b.group,"pt-BR"));
+  if(!grupos.length) return `<div class="card weekly-volume" id="weeklyPlannedCard">
+    <h2>📊 Evolução semanal</h2>
+    <p class="muted">${esc(d.range.label)} · seg a dom</p>
+    <div class="evo-empty">📊<p>Nenhuma série planejada nesta semana ainda.</p></div></div>`;
+  const total=grupos.reduce((a,g)=>a+g.prescribedSets,0);
+  const max=Math.max(1,...grupos.map(g=>g.prescribedSets));
+  const rows=grupos.map(g=>{
+    const unidade=g.group==="Aeróbico"?"bloco(s)":"série(s)";
+    const pct=Math.max(3,Math.round(g.prescribedSets/max*100));
+    return `<div class="weekly-row" data-weekly-planned-group="${esc(g.group)}">
+      <div class="weekly-row-head"><strong>${esc(g.group)}</strong>
+        <span>${g.prescribedSets} ${unidade} planejada(s)</span></div>
+      <div class="weekly-bar" role="img" aria-label="${esc(g.group)}: ${g.prescribedSets} ${unidade} planejada(s) na semana">
+        <span class="weekly-bar-realized" style="width:${pct}%"></span>
+      </div>
+      <p class="muted weekly-row-sub">${g.sets} ${unidade} realizada(s) até agora nesta semana</p>
+    </div>`;
+  }).join("");
+  return `<div class="card weekly-volume" id="weeklyPlannedCard">
+    <h2>📊 Evolução semanal</h2>
+    <p class="muted">${esc(d.range.label)} · seg a dom · séries planejadas por grupamento</p>
+    <p class="muted weekly-total">Total planejado: <strong>${total} série(s)</strong> na semana</p>
+    ${rows}</div>`;
+}
 function exerciseProgressHtml(st,ex,selOpt,opts){
   const name=typeof ex==="string"?ex:ex.name;
   const opt=selOpt||exerciseOptionsFor(st).find(o=>exKey(o.name)===exKey(name))||{name,timed:!!(ex&&isTimed(ex)),duration:ex?durationOf(ex):0};
@@ -9188,10 +9220,13 @@ function weekKey(dateStr){ if(!validISODate(String(dateStr||"").slice(0,10))) re
 function viewProgresso(){
   const st=student(); if(!st) return `<div class="card">Nenhum aluno ainda.${isTrainer()?' <button class="btn primary" data-goto="alunos">＋ Adicionar aluno</button>':""}</div>`;
   const sessions=DB.sessions.filter(s=>s.studentId===st.id);
-  /* Evolução enxuta (atualizar=26): sem faixa de KPIs corporais — peso/%/massas/cintura já estão no gráfico corporal; sem "esta semana" duplicado dentro do exercício. */
-  return studentPicker()+profileShortcuts(st,"progresso")+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+bodyChartsHtml(st)+`
-  <details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${dataBR2(s.date)} — ${esc(s.dayName)}</span><span class="muted">${esc(commentWithoutEffort(s.comment||""))}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`
-  +(!isTrainer()?`<div id="avaliacaoAluno"><div class="card"><h2>📋 Minha avaliação</h2></div>${viewAvaliacao({embedded:true})}</div>`:"");
+  const historico=`<details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>`<div class="list-item"><span>${dataBR2(s.date)} — ${esc(s.dayName)}</span><span class="muted">${esc(commentWithoutEffort(s.comment||""))}</span></div>`).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`;
+  /* Aluno (atualizar=38): Evolução = séries planejadas na semana por
+     grupamento + histórico. Evolução por exercício fica no ▶ da
+     lista; evolução corporal/%/massa foram para a aba Avaliação. */
+  if(!isTrainer()) return evolucaoSemanalAlunoHtml(st)+historico;
+  /* Treinador: Evolução enxuta (atualizar=26) sem mudança. */
+  return studentPicker()+profileShortcuts(st,"progresso")+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+bodyChartsHtml(st)+historico;
 }
 function barChart(canvas, labels, values){
   if(!canvas) return;
@@ -9440,7 +9475,7 @@ function viewAvaliacao(opts){
       <div class="kpi"><b>${last.leanMass!=null?fmt1(last.leanMass)+" kg":"-"}</b>massa magra</div>
       <div class="kpi"><b>${last.weight?fmt1(last.weight)+" kg":"-"}</b>peso · ${dataBR(last.date)}</div></div>
     ${list.filter(x=>x.bodyFat!=null).length>1?'<canvas class="chart" id="chartFat"></canvas><p class="muted">Evolução do % de gordura</p>':""}`
-    :last?"":'<p class="muted">Sem avaliação ainda.</p>'}
+    :last?"":(trainer?'<p class="muted">Sem avaliação ainda.</p>':'<p class="muted">Sem avaliação ainda. Quando o Ruan registrar suas medidas, seu % de gordura e sua massa magra aparecem aqui.</p>')}
     ${list.slice().reverse().map((x,i,arr)=>{
       const prev=arr[i+1];
       const dFat=prev&&x.bodyFat!=null&&prev.bodyFat!=null?x.bodyFat-prev.bodyFat:null;
@@ -9464,6 +9499,12 @@ function viewAvaliacao(opts){
       </details>`;
     }).join("")}
   </div>`;
+  /* Aluno (atualizar=38): aba Avaliação própria — anamnese que ele
+     responde inicialmente, evolução corporal, % de gordura e massa
+     magra só para VER (medidas são lançadas pelo treinador). */
+  if(!trainer) return `<div class="card"><h2>📋 Minha avaliação</h2>
+    <p class="muted">Sua anamnese fica aqui. Medidas, % de gordura e massa magra são registrados pelo Ruan — você acompanha a evolução.</p></div>`
+    +anamHtml+bodyChartsHtml(st)+histHtml+posturalLinkHtml(st);
   return (opts.embedded?"":studentPicker()+profileShortcuts(st,"avaliacao"))+posturalLinkHtml(st)+anamHtml+novaHtml+histHtml;
 }
 function evalPreviewHtml(res){
@@ -9473,8 +9514,15 @@ function evalPreviewHtml(res){
     <div class="kpi"><b>${res.fatMass!=null?fmt1(res.fatMass)+" kg":"-"}</b>massa gorda</div></div>
   <p class="muted">Soma das dobras ${fmt1(res.sum)} mm · densidade ${res.density.toFixed(4)} · Siri</p>`;
 }
+/* atualizar=38: com a aba Avaliação própria, bindAvaliacao roda a
+   cada render — sem trava, refresh→render→refresh virava loop. */
+let assessRefreshGuard={studentId:"",at:0,inFlight:false};
 async function refreshStudentAssessments(st){
   if(!sb || isTrainer()) return;
+  const agora=Date.now();
+  if(assessRefreshGuard.inFlight) return;
+  if(assessRefreshGuard.studentId===st.id && agora-assessRefreshGuard.at<15000) return;
+  assessRefreshGuard={studentId:st.id,at:agora,inFlight:true};
   try{
     const {data,error}=await sb.rpc("student_assessments",{p_code:st.code});
     if(error || !Array.isArray(data)) return;
@@ -9483,6 +9531,7 @@ async function refreshStudentAssessments(st){
     save();
     if(["avaliacao","progresso","treino"].includes(currentTab)) renderBackground();
   }catch(e){ console.warn("student_assessments", e); }
+  finally{ assessRefreshGuard.inFlight=false; }
 }
 function assessmentFromRemote(r, localStudentId){
   return {id:r.id, remoteId:r.id, clientId:r.client_id||"", studentId:localStudentId, studentCode:"", date:r.assessed_at,
