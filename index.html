@@ -338,6 +338,15 @@ body.dragging{user-select:none;-webkit-user-select:none}
 /* Modo execução: um exercício por vez */
 .exec-start{margin:4px 0 12px;padding:15px;font-size:1.05rem}
 .exec-open-btn{flex:0 0 auto;width:42px;min-height:42px;padding:9px 0;color:var(--gold);font-size:1rem}
+/* atualizar=36: troca do aluno só para hoje + ▶ da lista abre só a mídia */
+.today-swap-note{margin:8px 0;padding:9px 11px;border:1px dashed var(--gold);border-radius:11px;background:#0d1d33;font-size:.92rem}
+.today-swap-note strong{color:var(--gold)}
+.today-swap-btn{margin:6px 0 2px;min-height:44px}
+.today-swap-panel{border:1px dashed var(--gold);border-radius:13px;padding:12px;margin:8px 0;background:#0d1d33}
+.today-swap-panel label{margin:7px 0}
+.today-swap-panel select,.today-swap-panel input{width:100%;margin-top:4px}
+.today-swap-actions{gap:8px;flex-wrap:wrap;margin-top:8px}
+.today-swap-actions .btn{min-height:44px}
 .exec-card{padding:16px 14px 18px}
 .exec-top{display:flex;align-items:center;gap:10px}
 .exec-title{flex:1;text-align:center}
@@ -807,7 +816,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=35 (base = atualizar=34 + botão Limpar funcionando: o Limpar do conversor de PDF apagava a prévia mas o texto colado voltava sozinho — o rascunho automático do render restaurava a caixa; idem Cancelar na biblioteca. Agora limpar/cancelar renderiza sem restaurar rascunho e campo com estado próprio não entra no rascunho; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=36 (base = atualizar=35 + duas mudanças aprovadas em 2026-12-29: 1) o ▶ ao lado do exercício na LISTA não abre mais a tela de execução duplicada — abre só o vídeo/GIF ali mesmo no card, um toque, sem aba nova; registrar série fica só na lista e a execução continua pelo botão "Executar treino"; 2) aluno troca o exercício por outro do MESMO grupamento só para aquele dia, com campo de observação — a prescrição não muda, no dia seguinte volta o original; a troca vai como comentário do exercício (sino do treinador) e as séries do dia registram o substituto; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
    Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -1383,6 +1392,18 @@ function normalizeDb(db){
      registro antigo em copos e vira décimos de litro, como no banco. */
   db.habits.forEach(h=>{ if(h.water!==null && h.water!==undefined && +h.water>5) h.water=+(+h.water/10).toFixed(1); });
   Object.keys(db.extraSets).forEach(k=>{ db.extraSets[k]=Math.round(clampNum(db.extraSets[k],0,17,0)); });
+  /* atualizar=36: troca de exercício só para hoje (aluno, máquina
+     ocupada). Fica neste aparelho, chaveada por aluno+exercício+data;
+     dia passado é descartado aqui — amanhã volta o prescrito. */
+  db.trocaHoje=db.trocaHoje&&typeof db.trocaHoje==="object"&&!Array.isArray(db.trocaHoje)?db.trocaHoje:{};
+  Object.keys(db.trocaHoje).forEach(k=>{
+    const t=db.trocaHoje[k];
+    if(!t||typeof t!=="object"||!validISODate(t.date)||t.date<todayISO()||!String(t.nome||"").trim()){ delete db.trocaHoje[k]; return; }
+    t.nome=String(t.nome).trim().slice(0,120);
+    t.grupo=String(t.grupo||"Outro").slice(0,40);
+    t.obs=String(t.obs||"").trim().slice(0,300);
+    t.original=String(t.original||"").slice(0,120);
+  });
   db.logs=db.logs.filter(l=>validISODate(l.date));
   db.logs.forEach(l=>{ l.load=clampNum(l.load,0,2000,0); l.reps=Math.round(clampNum(l.reps,0,1000,0));
     l.setIndex=Math.round(clampNum(l.setIndex,0,39,0));
@@ -2169,6 +2190,100 @@ function swapLibraryOptions(group, currentName){
     return `<option value="${esc(n)}" ${n===currentName?"selected":""}>${esc(n)}${mark}</option>`;
   }).join("");
 }
+/* ---------- atualizar=36: troca do aluno SÓ PARA HOJE ----------
+   Máquina ocupada: o aluno troca o exercício por outro do MESMO
+   grupamento sem pedir ao treinador, com campo de observação. A
+   prescrição NÃO muda (nada grava no exercício/dia no banco): a troca
+   vive neste aparelho, chaveada por aluno+exercício+data (como a
+   série extra de hoje), e amanhã o card volta ao exercício original.
+   As séries de hoje registram o nome do substituto (histórico e
+   progresso certos) e a troca+observação vai como comentário do
+   exercício — o treinador vê no sino e no card, sem SQL novo. */
+function trocaHojeKey(st,e){ return st.id+":"+e.id+":"+todayISO(); }
+function trocaDeHoje(st,e){
+  if(!st||!e) return null;
+  DB.trocaHoje=DB.trocaHoje||{};
+  const t=DB.trocaHoje[trocaHojeKey(st,e)];
+  return t && t.date===todayISO() && String(t.nome||"").trim() ? t : null;
+}
+/* Exercício como ele aparece HOJE para o aluno: mesmo id, séries,
+   reps/tempo, descanso e método; nome/grupamento do substituto e
+   mídia dele (biblioteca/GIF pelo nome). Para o treinador, sempre o
+   prescrito — a troca é do dia do aluno, não da prescrição. */
+function exercicioDeHoje(st,e){
+  if(isTrainer()) return e;
+  const t=trocaDeHoje(st,e);
+  if(!t) return e;
+  return {...e, name:t.nome, group:t.grupo||e.group, video:""};
+}
+function opcoesTrocaHoje(e){
+  /* Só o grupamento do exercício prescrito, sem ele mesmo. */
+  const html=swapLibraryOptions(e.group, "");
+  const tmp=document.createElement("select");
+  tmp.innerHTML=html;
+  [...tmp.options].forEach(o=>{ if(normExName(o.value)===normExName(e.name)) o.remove(); });
+  return tmp.innerHTML;
+}
+function trocaHojeHtml(st,e){
+  if(isTrainer()) return "";
+  const t=trocaDeHoje(st,e);
+  const nota=t?`<div class="today-swap-note">⇄ <strong>Hoje:</strong> ${esc(t.nome)} no lugar de ${esc(t.original||e.name)}${t.obs?` · “${esc(t.obs)}”`:""}<br><span class="muted">Só para hoje — amanhã volta ${esc(t.original||e.name)}.</span></div>`:"";
+  return `${nota}<button class="btn small today-swap-btn" data-troca-hoje-btn aria-expanded="false" title="Máquina ocupada? Troque por outro exercício de ${esc(e.group)}, só para hoje">⇄ ${t?"Trocar de novo / desfazer":"Máquina ocupada? Trocar só hoje"}</button>
+  <div class="today-swap-panel hidden" data-troca-hoje-panel>
+    <p class="muted swap-note">Outro exercício de <strong>${esc(e.group)}</strong>, só para hoje. Séries, reps, descanso e método continuam os mesmos — e o Ruan vê a troca com a sua observação.</p>
+    <label>Exercício de hoje<select data-troca-hoje-select aria-label="Exercício substituto de hoje (${esc(e.group)})">${opcoesTrocaHoje(e)}</select></label>
+    <label>Observação<input data-troca-hoje-obs maxlength="300" placeholder="Ex.: máquina ocupada" value="${esc(t?t.obs:"")}" aria-label="Observação da troca de hoje"></label>
+    <div class="row today-swap-actions">
+      <button class="btn small primary" data-troca-hoje-aplicar>⇄ Trocar só hoje</button>
+      ${t?`<button class="btn small" data-troca-hoje-desfazer>↩ Voltar ao ${esc(t.original||e.name)}</button>`:""}
+      <button class="btn small ghost" data-troca-hoje-fechar>Fechar</button>
+    </div>
+  </div>`;
+}
+function bindTrocaHoje(root,st,e){
+  if(!root || isTrainer()) return;
+  const btn=root.querySelector("[data-troca-hoje-btn]");
+  const panel=root.querySelector("[data-troca-hoje-panel]");
+  if(!btn || !panel) return;
+  btn.onclick=()=>{
+    const abrir=panel.classList.contains("hidden");
+    document.querySelectorAll("[data-troca-hoje-panel]").forEach(p=>p.classList.add("hidden"));
+    document.querySelectorAll("[data-troca-hoje-btn]").forEach(b=>b.setAttribute("aria-expanded","false"));
+    if(abrir){
+      panel.classList.remove("hidden");
+      btn.setAttribute("aria-expanded","true");
+      (panel.scrollIntoView&&panel.scrollIntoView({behavior:"smooth",block:"nearest"}));
+    }
+  };
+  const fechar=panel.querySelector("[data-troca-hoje-fechar]");
+  if(fechar) fechar.onclick=()=>{ panel.classList.add("hidden"); btn.setAttribute("aria-expanded","false"); };
+  const aplicar=panel.querySelector("[data-troca-hoje-aplicar]");
+  if(aplicar) aplicar.onclick=async()=>{
+    const sel=panel.querySelector("[data-troca-hoje-select]");
+    const obsInp=panel.querySelector("[data-troca-hoje-obs]");
+    const novoNome=sel?String(sel.value||"").trim():"";
+    if(!novoNome) return toast("Escolha o exercício de hoje.");
+    if(normExName(novoNome)===normExName(e.name)) return toast("Esse já é o exercício de hoje.");
+    const obs=obsInp?String(obsInp.value||"").trim().slice(0,300):"";
+    const anterior=trocaDeHoje(st,e);
+    DB.trocaHoje=DB.trocaHoje||{};
+    DB.trocaHoje[trocaHojeKey(st,e)]={nome:novoNome,grupo:e.group,obs,original:e.name,date:todayISO()};
+    save(); render();
+    toast("⇄ Hoje: "+novoNome+" no lugar de "+e.name+" ✓ Amanhã volta o original.");
+    /* Treinador vê a troca + observação: comentário no exercício
+       prescrito (sino + card), pelo caminho que já sincroniza. */
+    if(!anterior || anterior.nome!==novoNome || anterior.obs!==obs)
+      await sendExerciseComment(st,e,"⇄ Troquei só hoje: "+e.name+" → "+novoNome+" ("+e.group+")"+(obs?". Observação: "+obs:"")+". Amanhã volto ao prescrito.");
+  };
+  const desfazer=panel.querySelector("[data-troca-hoje-desfazer]");
+  if(desfazer) desfazer.onclick=async()=>{
+    const t=trocaDeHoje(st,e);
+    if(DB.trocaHoje) delete DB.trocaHoje[trocaHojeKey(st,e)];
+    save(); render();
+    toast("↩ Hoje voltou ao "+e.name+" ✓");
+    if(t) await sendExerciseComment(st,e,"↩ Desfiz a troca de hoje e voltei ao "+e.name+" (tinha trocado por "+t.nome+").");
+  };
+}
 let toastTimer=null;
 function toast(msg){ const t=$("#toast"); if(!t) return; t.textContent=msg; t.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.add("hidden"),6000); }
 function student(){ return DB.students.find(s=>s.id===currentStudentId); }
@@ -2204,6 +2319,7 @@ function editingInProgress(){
   const timer=$("#timerBar"); if(timer && !timer.classList.contains("hidden")) return true;
   const np=$("#notifPanel"); if(np && !np.classList.contains("hidden")) return true;
   if(document.querySelector("[data-ex-options-panel]:not(.hidden)")) return true;  // painel ⋮ do exercício
+  if(document.querySelector("[data-troca-hoje-panel]:not(.hidden)")) return true;  // painel de troca só hoje (aluno)
   const eo=$("#execOptsPanel"); if(eo && !eo.classList.contains("hidden")) return true;
   if(document.querySelector("[data-exec-menu-panel]:not(.hidden)")) return true;
   if(document.querySelector("#dayMenuPanel:not(.hidden), .day-menu-panel:not(.hidden), #dayMenuSheet")) return true;
@@ -7607,7 +7723,7 @@ function bindVideoControls(root, st, e){
 function planExerciseRow(st,day,e,i){
   return `<div class="ex plan-ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
     <div class="row ex-head">${exerciseThumbHtml(e)}<strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
-    ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
+    ${methodBadge(e)}<button class="btn small exec-open-btn" data-media-ex aria-label="Ver vídeo/GIF de ${esc(e.name)}" title="Ver vídeo/GIF aqui mesmo">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${esc(e.group)}${prescriptionMetaText(e)} · descanso ${e.rest}s</p>
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
@@ -7667,16 +7783,20 @@ function inlineVideoHtml(url,name){
 }
 function videoEmbed(url){ return inlineVideoHtml(url,""); }
 function exerciseCard(st,day,e,i){
-  const last=lastLog(st.id,e.name);
+  /* atualizar=36: para o aluno, o card mostra o exercício de HOJE
+     (substituto do dia, se trocou); prescrição e id não mudam. */
+  const hoje=exercicioDeHoje(st,e);
+  const last=lastLog(st.id,hoje.name);
   const todayLogs=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO());
   const allComments=commentsForExercise(st,e); const comments=allComments.slice(-3);
   return `<div class="ex" data-ex="${esc(e.id)}" data-day-id="${esc(day.id)}">
-    <div class="row ex-head">${exerciseThumbHtml(e)}<strong style="flex:1">${i+1}. ${esc(e.name)}</strong>
-    ${methodBadge(e)}<button class="btn small exec-open-btn" data-exec-ex="${i}" data-exec-day-id="${esc(day.id)}" aria-label="Executar ${esc(e.name)}" title="Executar este exercício">▶</button>${exerciseOptionsButton(e)}</div>
+    <div class="row ex-head">${exerciseThumbHtml(hoje)}<strong style="flex:1">${i+1}. ${esc(hoje.name)}</strong>
+    ${methodBadge(e)}<button class="btn small exec-open-btn" data-media-ex aria-label="Ver vídeo/GIF de ${esc(hoje.name)}" title="Ver vídeo/GIF aqui mesmo">▶</button>${exerciseOptionsButton(e)}</div>
     <p class="muted ex-meta">${prescriptionMetaText(e).replace(/^ · /,"")}${isTimed(e)?"":" · "}descanso ${e.rest}s${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
+    ${trocaHojeHtml(st,e)}
     ${setsControlHtml(st,e)}
     ${exerciseQuickTools(e,i,day.exercises.length,st,day)}
-    ${videoLinkRow(e)}
+    ${videoLinkRow(hoje)}
     ${Array.from({length:displayedSets(st,e)},(_,si)=>{
       const log=todayLogs.find(l=>l.setIndex===si)||{};
       const done=!!todayLogs.find(l=>l.setIndex===si);
@@ -7782,7 +7902,8 @@ function viewExecucao(st,day){
   const total=day.exercises.length;
   execState.idx=Math.max(0,Math.min(execState.idx,total-1));
   const idx=execState.idx, e=day.exercises[idx];
-  const last=lastLog(st.id,e.name);
+  const hoje=exercicioDeHoje(st,e); // atualizar=36: substituto do dia, se o aluno trocou
+  const last=lastLog(st.id,hoje.name);
   const todayLogs=DB.logs.filter(l=>l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO())
     .sort((a,b)=>a.setIndex-b.setIndex);
   const logBySi={}; todayLogs.forEach(l=>logBySi[l.setIndex]=l);
@@ -7822,9 +7943,10 @@ function viewExecucao(st,day){
       <span class="exec-pos">${idx+1}/${total}</span>
     </div>
     <div class="exec-progress">${day.exercises.map((x,i)=>`<button class="exec-seg ${i===idx?"now":i<idx?"past":""}" data-exec-goto="${i}" aria-label="Ir para ${esc(x.name)}"></button>`).join("")}</div>
-    ${execVideoHtml(e)}
-    <div class="exec-name-row"><h2>${esc(e.name)}</h2>${methodBadge(e)}</div>
-    <p class="muted exec-meta">${esc(e.group)}${prescriptionMetaText(e)}${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
+    ${execVideoHtml(hoje)}
+    <div class="exec-name-row"><h2>${esc(hoje.name)}</h2>${methodBadge(e)}</div>
+    <p class="muted exec-meta">${esc(hoje.group)}${prescriptionMetaText(e)}${!isTimed(e)&&last?` · última: ${last.load} kg × ${last.reps}`:""}</p>
+    ${trocaHojeHtml(st,e)}
     ${isTrainer()?videoLinkRow(e,{exec:true}):""}
     <div class="exec-tabs" role="tablist">
       <button class="exec-tab ${tab==="series"?"active":""}" data-exec-tab="series" role="tab" aria-selected="${tab==="series"}">Séries</button>
@@ -7864,7 +7986,7 @@ function viewExecucao(st,day){
         </div>`).join("")}</div>
       </div>`+exerciseQuickTools(e,idx,total,st,day).replace("ex-options-panel hidden","ex-options-panel"):`<div class="ex-options-panel exec-student-opts">
         <div class="ex-opt-section"><span class="ex-opt-title">⇄ Trocar exercício</span>
-          <button class="btn small primary" id="execAskSwap">Pedir troca ao treinador</button></div>
+          <p class="muted swap-note">Máquina ocupada? Use o botão “⇄ Máquina ocupada? Trocar só hoje” acima do exercício — outro do mesmo grupamento, só para hoje, com observação para o Ruan.</p></div>
       </div>`}
     </div>
     `:tab==="progresso"?`<div class="exec-progresso">${exerciseProgressHtml(st,e)}</div>`
@@ -7962,9 +8084,10 @@ function bindExecucao(st,day){
       const siT=Array.from({length:displayedSets(st,e)},(_,i)=>i).find(i=>!doneSetT.has(i));
       if(siT===undefined) return toast("Todos os blocos de tempo já foram concluídos ✓");
       stopAeroTimer();
+      const hojeT=exercicioDeHoje(st,e);
       DB.logs=DB.logs.filter(l=>!(l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()&&l.setIndex===siT));
-      DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:siT,load:0,reps:1,duration:durationOf(e),rir:null,syncState:"pendente"});
-      save(); syncSetLog(st,e,siT,0,1,null);
+      DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:hojeT.name,group:hojeT.group,date:todayISO(),setIndex:siT,load:0,reps:1,duration:durationOf(e),rir:null,syncState:"pendente"});
+      save(); syncSetLog(st,hojeT,siT,0,1,null);
       toast("⏱️ Bloco "+(siT+1)+" concluído ✓ ("+fmtDuration(durationOf(e))+")");
       render();
       if(siT<displayedSets(st,e)-1 && (e.rest??0)>0) startTimer(e.rest,"✓ Bloco "+(siT+1)+" concluído · Descanso");
@@ -7985,10 +8108,11 @@ function bindExecucao(st,day){
     const load=parseCarga(get("load",si)), reps=parseReps(get("reps",si)), rir=null; // carga vazia = peso corporal (0)
     if(!(reps>0&&reps<=1000)) return toast("Repetições inválidas: informe um número maior que zero.");
     if(!(load>=0&&load<=2000)) return toast("Carga inválida: informe 0 ou mais (kg).");
-    const prevBest=Math.max(0,...DB.logs.filter(l=>l.studentId===st.id&&normExName(l.exerciseName)===normExName(e.name)&&l.date!==todayISO()).map(l=>l.load||0));
+    const hoje=exercicioDeHoje(st,e);
+    const prevBest=Math.max(0,...DB.logs.filter(l=>l.studentId===st.id&&normExName(l.exerciseName)===normExName(hoje.name)&&l.date!==todayISO()).map(l=>l.load||0));
     DB.logs=DB.logs.filter(l=>!(l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()&&l.setIndex===si));
-    DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:si,load,reps,rir,syncState:"pendente"});
-    save(); syncSetLog(st,e,si,load,reps,rir);
+    DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:hoje.name,group:hoje.group,date:todayISO(),setIndex:si,load,reps,rir,syncState:"pendente"});
+    save(); syncSetLog(st,hoje,si,load,reps,rir);
     const top=parseInt(String(e.reps).split("-").pop());
     toast(load>prevBest && prevBest>0 ? "🏆 Recorde de carga!" : (top && reps>=top ? "Topo da faixa! Sugestão: aumente a carga na próxima. 📈" : "Série "+(si+1)+" registrada ✓"));
     render();
@@ -8009,12 +8133,9 @@ function bindExecucao(st,day){
     optsBtn.setAttribute("aria-expanded",String(abrir));
     if(abrir) (optsPanel.scrollIntoView&&optsPanel.scrollIntoView({behavior:"smooth",block:"nearest"}));
   };
-  const askSwap=$("#execAskSwap");
-  if(askSwap) askSwap.onclick=()=>{
-    execCommentPrefill="Ruan, posso trocar o exercício "+e.name+"? Motivo: ";
-    execState.tab="comentarios"; render();
-    const inp=document.querySelector("[data-exec-comment]"); if(inp) inp.focus();
-  };
+  /* atualizar=36: troca do aluno só para hoje também na execução
+     (substitui o antigo "Pedir troca ao treinador"). */
+  bindTrocaHoje(document.querySelector(".exec-card"),st,e);
   if(isTrainer() && optsPanel){
     const moverSeq=(from,to)=>{
       if(from===idx) execState.idx=to;
@@ -8217,10 +8338,16 @@ function bindTreino(){
   if(execState && day && execState.dayId===day.id){ bindExecucao(st,day); return; }
   const startExec=$("#startExec");
   if(startExec && day) startExec.onclick=()=>{execState={studentId:st.id,dayId:day.id,idx:0,tab:"series",startedAt:Date.now()};render();window.scrollTo(0,0);};
-  document.querySelectorAll("[data-exec-ex]").forEach(b=>b.onclick=()=>{
-    const alvo=st.days.find(d=>d.id===b.dataset.execDayId)||day; if(!alvo) return;
-    selectedDayIdx=st.days.findIndex(d=>d.id===alvo.id);
-    execState={studentId:st.id,dayId:alvo.id,idx:+b.dataset.execEx,tab:"series",startedAt:Date.now()}; render(); window.scrollTo(0,0);
+  /* atualizar=36: o ▶ da lista NÃO abre mais a tela de execução
+     duplicada (registrar fica só na lista; execução é pelo botão
+     "Executar treino"). Ele abre/fecha só o vídeo/GIF do exercício
+     ali mesmo no card, um toque, sem aba nova. Sem mídia, avisa. */
+  document.querySelectorAll("[data-media-ex]").forEach(b=>b.onclick=()=>{
+    const card=b.closest(".ex");
+    const det=card?card.querySelector(".video-details"):null;
+    if(!det){ toast("Sem vídeo/GIF neste exercício ainda."); return; }
+    det.open=!det.open;
+    if(det.open) (det.scrollIntoView&&det.scrollIntoView({behavior:"smooth",block:"nearest"}));
   });
   const acrescentarExercicio=()=>{ if(day) acrescentarExercicioEm(day); };
   const addEx=$("#addExercise"); if(addEx) addEx.onclick=acrescentarExercicio;
@@ -8229,6 +8356,7 @@ function bindTreino(){
     const e=cardDay.exercises.find(x=>x.id===card.dataset.ex); if(!e) return;
     bindSetsControls(card,st,e);
     bindDurationControls(card,st,e);
+    bindTrocaHoje(card,st,e);
     card.querySelectorAll("[data-aero-open]").forEach(btn=>btn.onclick=()=>{
       selectedDayIdx=st.days.findIndex(d=>d.id===cardDay.id);
       execState={studentId:st.id,dayId:cardDay.id,idx:cardDay.exercises.findIndex(x=>x.id===e.id),tab:"series",startedAt:Date.now()};
@@ -8243,8 +8371,9 @@ function bindTreino(){
           save(); syncDeleteSetLog(st,e,si);
           toast("Bloco "+(si+1)+" desfeito"); render(); return;
         }
-        DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:si,load:0,reps:1,duration:durationOf(e),rir:null,syncState:"pendente"});
-        save(); syncSetLog(st,e,si,0,1,null);
+        const hojeT=exercicioDeHoje(st,e);
+        DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:hojeT.name,group:hojeT.group,date:todayISO(),setIndex:si,load:0,reps:1,duration:durationOf(e),rir:null,syncState:"pendente"});
+        save(); syncSetLog(st,hojeT,si,0,1,null);
         toast("⏱️ Bloco "+(si+1)+" concluído ✓ ("+fmtDuration(durationOf(e))+")");
         render();
         if(si<displayedSets(st,e)-1 && (e.rest??0)>0) startTimer(e.rest,"✓ Bloco "+(si+1)+" concluído · Descanso");
@@ -8263,10 +8392,13 @@ function bindTreino(){
         toast("Série "+(si+1)+" desfeita"); render(); return;
       }
       if(!reps) return toast("Informe as repetições");
-      const prevBest=Math.max(0,...DB.logs.filter(l=>l.studentId===st.id&&normExName(l.exerciseName)===normExName(e.name)&&l.date!==todayISO()).map(l=>l.load||0));
+      /* atualizar=36: série de hoje registra o exercício executado
+         (substituto do dia, se trocou); id continua o do prescrito. */
+      const hoje=exercicioDeHoje(st,e);
+      const prevBest=Math.max(0,...DB.logs.filter(l=>l.studentId===st.id&&normExName(l.exerciseName)===normExName(hoje.name)&&l.date!==todayISO()).map(l=>l.load||0));
       DB.logs=DB.logs.filter(l=>!(l.studentId===st.id&&l.exerciseId===e.id&&l.date===todayISO()&&l.setIndex===si));
-      DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:e.name,group:e.group,date:todayISO(),setIndex:si,load,reps,rir,syncState:"pendente"});
-      save(); syncSetLog(st,e,si,load,reps,rir);
+      DB.logs.push({id:uid(),studentId:st.id,exerciseId:e.id,exerciseName:hoje.name,group:hoje.group,date:todayISO(),setIndex:si,load,reps,rir,syncState:"pendente"});
+      save(); syncSetLog(st,hoje,si,load,reps,rir);
       const top=parseInt(String(e.reps).split("-").pop());
       toast(load>prevBest && prevBest>0 ? "🏆 Recorde de carga!" : (top && reps>=top ? "Topo da faixa! Sugestão: aumente a carga na próxima. 📈" : "Série salva ✓"));
       startTimer((e.rest??90)); render();
