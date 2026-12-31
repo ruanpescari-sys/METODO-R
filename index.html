@@ -698,6 +698,16 @@ table{display:block;overflow-x:auto;max-width:100%}
 .exec-gif-label{display:block;text-align:center;font-weight:800;margin-top:6px}
 .lib-gifs-title{margin:22px 0 4px;color:var(--gold)}
 .lib-item .ex-thumb{margin-right:10px}
+
+/* Cronômetro + gasto calórico do aluno (atualizar=39) */
+.workout-start{width:100%;margin:4px 0 6px;padding:15px;font-size:1.05rem;border:2px solid var(--gold);color:var(--gold);background:transparent;font-weight:800}
+.workout-start-hint{margin:0 0 12px;text-align:center;font-size:.88rem}
+.workout-timer-bar{position:sticky;top:64px;z-index:5;display:flex;align-items:center;gap:10px;margin:4px 0 12px;padding:10px 12px;background:var(--navy);border:2px solid var(--gold);border-radius:14px;box-shadow:0 6px 18px #0007}
+.workout-timer-label{font-weight:800;color:var(--gold);flex:1 1 auto}
+.workout-timer-clock{font-size:1.45rem;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.finish-done-time{margin:0 0 6px;font-size:1.05rem}
+.finish-done-kcal{margin:0 0 18px;line-height:1.45}
+.finish-done-kcal strong{color:var(--gold);font-size:1.15rem}
 </style>
 </head>
 <body>
@@ -819,8 +829,8 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=38 (base = atualizar=37 + mudanças aprovadas por Ruan em 2026-12-29, só no perfil do aluno: 1) aba Evolução do aluno sem evolução por exercício e sem evolução corporal — fica a evolução semanal com as séries PLANEJADAS na semana por grupamento (realizado só como referência pequena) + histórico de treinos; o gráfico por exercício continua no ▶ da lista (37) e a Evolução do treinador não muda; 2) nova aba Avaliação do aluno (Hoje/Evolução/Avaliação/Chat/Check-in): anamnese que ele responde inicialmente, evolução corporal, % de gordura e massa magra para ele VER — medidas/%/massa são lançados só pelo treinador, aluno não edita; o atualizar=31 recusado NÃO entra nesta versão; um upload só, sem SQL)
-   Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=39 (base = atualizar=38 + cronômetro e gasto calórico aprovados por Ruan em 2026-12-31, SÓ no perfil do aluno: botão "Iniciar treino" na tela Hoje, cronômetro visível no topo durante o treino e retomado ao fechar/reabrir no mesmo dia (início guardado neste aparelho); ao finalizar, tempo total no resumo 🎉 e no histórico do aluno, com gasto calórico ESTIMADO em faixa (≈ X–Y kcal) por duração × peso da avaliação mais recente × sensação de esforço 1–10; sem peso na avaliação, mostra só o tempo. Duração/kcal ficam SÓ neste aparelho (localStorage): nada vai para o banco, nada aparece nem muda no perfil do treinador; o atualizar=31 recusado NÃO entra; um upload só, sem SQL) */
+/* Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
    digitando o código — ambos via RPC student_by_code (ver supabase/schema.sql). */
@@ -4031,6 +4041,134 @@ function commentWithEffort(comment, effort){
 }
 function sessionEffort(sess){ return sess?(+sess.effort||effortFromComment(sess.comment)):null; }
 function effortText(sess){ const v=sessionEffort(sess); return v?"Esforço "+v+"/10 · "+effortLabel(v):""; }
+/* Cronômetro + gasto calórico (atualizar=39) — SÓ no perfil do
+   aluno, por decisão do Ruan ("Só no perfil do aluno"): nada disto
+   aparece nem muda no perfil do treinador. Por isso duração e kcal
+   NÃO vão para o banco nem para o comentário da sessão (que o
+   treinador vê): ficam só neste aparelho, em localStorage. Sem SQL.
+   O início do cronômetro guardado no aparelho faz ele sobreviver a
+   fechar/reabrir o app no mesmo dia; virando o dia, descarta. */
+const WORKOUT_TIMER_KEY="metodoRcronometroTreino";
+const WORKOUT_KCAL_KEY="metodoRtempoKcalTreino";
+function isStudentProfile(){ return !!(session && session.role==="student"); }
+function workoutLocalKey(st){ return String((st&&(st.code||st.id))||""); }
+function readWorkoutTimer(){
+  try{ const t=JSON.parse(localStorage.getItem(WORKOUT_TIMER_KEY)||"null");
+    return t&&typeof t==="object"?t:null; }catch(e){ return null; }
+}
+function clearWorkoutTimer(){ try{ localStorage.removeItem(WORKOUT_TIMER_KEY); }catch(e){} }
+function activeWorkoutTimer(st){
+  if(!isStudentProfile() || !st) return null;
+  const t=readWorkoutTimer(); if(!t) return null;
+  if(t.key!==workoutLocalKey(st)) return null;
+  if(t.date!==todayISO()){ clearWorkoutTimer(); return null; }
+  if(!(t.startedAt>0) || t.startedAt>Date.now()+60000) return null;
+  return t;
+}
+function startWorkoutTimer(st, day){
+  if(!isStudentProfile() || !st) return null;
+  const t={key:workoutLocalKey(st), date:todayISO(), dayId:day?day.id:"",
+    dayName:day?day.name:"", startedAt:Date.now()};
+  try{ localStorage.setItem(WORKOUT_TIMER_KEY, JSON.stringify(t)); }catch(e){}
+  return t;
+}
+function workoutElapsedSec(t){ return t?Math.max(0,Math.floor((Date.now()-t.startedAt)/1000)):0; }
+function fmtWorkoutClock(sec){
+  sec=Math.max(0,Math.floor(+sec||0));
+  const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), ss=sec%60;
+  const mm=h?String(m).padStart(2,"0"):String(m);
+  return (h?h+":":"")+mm+":"+String(ss).padStart(2,"0");
+}
+function fmtWorkoutDuration(sec){
+  sec=Math.max(0,Math.round(+sec||0));
+  if(sec<60) return "menos de 1 min";
+  const m=Math.round(sec/60);
+  if(m<60) return m+" min";
+  return Math.floor(m/60)+"h"+(m%60?String(m%60).padStart(2,"0")+"min":"");
+}
+/* Gasto calórico ESTIMADO em faixa, nunca número exato:
+   kcal = MET × peso(kg) × horas. Faixas de MET por sensação de
+   esforço ancoradas no Compêndio de Atividades Físicas (musculação
+   leve ≈3,5 · moderada ≈5 · vigorosa ≈6 · circuito vigoroso ≈8),
+   alargadas para virar faixa honesta: esforço 10 (máximo, circuito/
+   funcional forte) chega a 8,0–9,5 MET — ex.: 65 kg em 27 min no
+   máximo ≈ 235–280 kcal durante o treino, sem prometer 500 kcal
+   numa sessão. É estimativa bruta do tempo total (descansos
+   inclusos), não medição. Duração contada limitada a 4h para um
+   cronômetro esquecido não gerar número absurdo. */
+const KCAL_MET_BANDS=[[3,3.5,4.5],[5,4.5,5.5],[7,5.5,6.5],[9,6.5,8.0],[10,8.0,9.5]];
+function kcalEstimateRange(durationSec, weightKg, effort){
+  const w=+weightKg, e=+effort;
+  if(!(durationSec>0) || !(w>=25 && w<=350) || !(e>=1 && e<=10)) return null;
+  const band=KCAL_MET_BANDS.find(b=>e<=b[0])||KCAL_MET_BANDS[KCAL_MET_BANDS.length-1];
+  const hours=Math.min(durationSec,4*3600)/3600;
+  const round5=v=>Math.max(5,Math.round(v/5)*5);
+  let min=round5(band[1]*w*hours), max=round5(band[2]*w*hours);
+  if(max<=min) max=min+5;
+  return {min, max};
+}
+function latestAssessmentWeightKg(st){
+  const list=assessmentsOf(st).slice().reverse();
+  for(const x of list){ const w=+x.weight; if(w>=25 && w<=350) return w; }
+  return null;
+}
+function readWorkoutKcalHistory(){
+  try{ const h=JSON.parse(localStorage.getItem(WORKOUT_KCAL_KEY)||"{}");
+    return h&&typeof h==="object"&&!Array.isArray(h)?h:{}; }catch(e){ return {}; }
+}
+function workoutKcalRecord(st, date){
+  if(!isStudentProfile() || !st) return null;
+  const r=readWorkoutKcalHistory()[workoutLocalKey(st)+"|"+date];
+  return r&&typeof r==="object"?r:null;
+}
+function saveWorkoutKcalRecord(st, rec){
+  if(!isStudentProfile() || !st || !rec) return;
+  const h=readWorkoutKcalHistory();
+  h[workoutLocalKey(st)+"|"+todayISO()]=rec;
+  const keys=Object.keys(h).sort();
+  while(keys.length>240) delete h[keys.shift()];
+  try{ localStorage.setItem(WORKOUT_KCAL_KEY, JSON.stringify(h)); }catch(e){}
+}
+function workoutKcalText(rec){
+  if(!rec || !(rec.durationSec>0)) return "";
+  let txt="⏱️ "+fmtWorkoutDuration(rec.durationSec);
+  if(rec.kcalMin>0 && rec.kcalMax>rec.kcalMin)
+    txt+=" · 🔥 ≈ "+rec.kcalMin+"–"+rec.kcalMax+" kcal (estimativa)";
+  return txt;
+}
+/* Barra do cronômetro (aluno): botão Iniciar treino ou relógio
+   correndo no topo, sem atrapalhar a lista/execução. */
+function workoutTimerHtml(st, day){
+  if(!isStudentProfile() || !day) return "";
+  const t=activeWorkoutTimer(st);
+  if(t) return `<div class="workout-timer-bar" role="timer" aria-label="Cronômetro do treino em andamento">
+    <span class="workout-timer-label">⏱️ Treino em andamento</span>
+    <strong class="workout-timer-clock" data-workout-clock>${fmtWorkoutClock(workoutElapsedSec(t))}</strong>
+    <button type="button" class="btn small ghost" id="cancelWorkoutTimer">Cancelar</button>
+  </div>`;
+  return `<button type="button" class="btn big workout-start" id="startWorkoutTimer">⏱️ Iniciar treino</button>
+  <p class="muted workout-start-hint">Conta o tempo do treino e estima o gasto calórico ao finalizar.</p>`;
+}
+let workoutClockInterval=null;
+function bindWorkoutTimer(st, day){
+  if(!isStudentProfile() || !day) return;
+  const start=$("#startWorkoutTimer");
+  if(start) start.onclick=()=>{ startWorkoutTimer(st,day); render(); toast("⏱️ Cronômetro iniciado — bom treino!"); };
+  const cancel=$("#cancelWorkoutTimer");
+  if(cancel) cancel.onclick=()=>{
+    if(!confirm("Cancelar o cronômetro deste treino?")) return;
+    clearWorkoutTimer(); render(); toast("Cronômetro cancelado.");
+  };
+  if(workoutClockInterval){ clearInterval(workoutClockInterval); workoutClockInterval=null; }
+  if(activeWorkoutTimer(st)){
+    workoutClockInterval=setInterval(()=>{
+      const el=document.querySelector("[data-workout-clock]");
+      const t=activeWorkoutTimer(st);
+      if(!el || !t){ clearInterval(workoutClockInterval); workoutClockInterval=null; return; }
+      el.textContent=fmtWorkoutClock(workoutElapsedSec(t));
+    },1000);
+  }
+}
 function sessionFromRemote(r, studentId, studentCode){
   const comment=r.comment||"";
   return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.session_date,
@@ -4252,7 +4390,9 @@ function finishSummary(st, day, startedAt){
   else if(day.exercises&&day.exercises.length) parts.push(day.exercises.length+(day.exercises.length===1?" exercício":" exercícios"));
   if(logs.length) parts.push(logs.length+(logs.length===1?" série registrada":" séries registradas"));
   const mins=startedAt?Math.round((Date.now()-startedAt)/60000):0;
-  if(mins>=1) parts.push(mins+" min");
+  /* Aluno: o tempo vai na linha própria do cronômetro (39), sem
+     duplicar aqui. Treinador: resumo como sempre foi. */
+  if(mins>=1 && !isStudentProfile()) parts.push(mins+" min");
   return parts.join(" · ");
 }
 /* Ao finalizar: treino já fica concluído neste aparelho e a mensagem
@@ -4260,7 +4400,7 @@ function finishSummary(st, day, startedAt){
    sessão; fechar sem responder mantém o treino concluído e sincroniza
    do mesmo jeito. A sincronização sai no toque/fechamento para o
    comentário ir uma vez só (a RPC combina comentários do dia). */
-function showWorkoutDone(st, day, sess, startedAt){
+function showWorkoutDone(st, day, sess, startedAt, localFinish){
   const old=$("#finishDoneOverlay"); if(old) old.remove();
   const wrap=document.createElement("div");
   wrap.id="finishDoneOverlay"; wrap.className="finish-done-overlay";
@@ -4270,6 +4410,9 @@ function showWorkoutDone(st, day, sess, startedAt){
     <div class="finish-done-emoji" aria-hidden="true">🎉</div>
     <h2>Treino concluído!</h2>
     <p class="finish-done-summary">${esc(finishSummary(st,day,startedAt))}</p>
+    ${localFinish?`<p class="finish-done-time">⏱️ Tempo de treino: <strong>${esc(fmtWorkoutDuration(localFinish.durationSec))}</strong></p>
+    <p class="finish-done-kcal" data-finish-kcal></p>`
+    :isStudentProfile()?`<p class="finish-done-kcal muted">Sem cronômetro neste treino — da próxima, toque em “Iniciar treino” para ver o tempo e o gasto estimado.</p>`:""}
     <p class="finish-done-ask"><strong>Como foi a sensação de esforço?</strong><br><span class="muted">Um toque e pronto.</span></p>
     <div class="effort-grid" role="group" aria-label="Sensação de esforço de 1 a 10">
       ${Array.from({length:10},(_,i)=>i+1).map(v=>`<button type="button" class="effort-btn ${v===current?"active":""}" data-effort="${v}" aria-pressed="${v===current}" aria-label="Esforço ${v} de 10, ${effortLabel(v)}">${v}</button>`).join("")}
@@ -4279,6 +4422,29 @@ function showWorkoutDone(st, day, sess, startedAt){
     <button class="btn primary big finish-done-ok" data-finish-close>${current?"Fechar":"Concluir sem responder"}</button>
   </div>`;
   document.body.appendChild(wrap);
+  /* Gasto estimado (39, só aluno): faixa pelo tempo × peso da
+     avaliação × esforço marcado. Sem peso, só o tempo aparece. */
+  const paintKcal=()=>{
+    const el=wrap.querySelector("[data-finish-kcal]"); if(!el || !localFinish) return;
+    const weight=latestAssessmentWeightKg(st);
+    if(!weight){
+      el.innerHTML="Gasto calórico: sem estimativa ainda — falta seu peso na avaliação. Na próxima avaliação com o Ruan, ele entra aqui.";
+      return;
+    }
+    const effort=sessionEffort(sess);
+    if(!effort){
+      el.innerHTML="Toque na sensação de esforço para ver a estimativa de gasto calórico.";
+      return;
+    }
+    const range=kcalEstimateRange(localFinish.durationSec, weight, effort);
+    if(!range){ el.innerHTML=""; return; }
+    localFinish.kcalMin=range.min; localFinish.kcalMax=range.max;
+    localFinish.effort=effort; localFinish.weightKg=weight;
+    saveWorkoutKcalRecord(st, localFinish);
+    el.innerHTML="🔥 Gasto estimado: <strong>≈ "+range.min+"–"+range.max+" kcal</strong>"
+      +"<br><span class=\"muted\">Estimativa pelo tempo, seu peso da avaliação e esforço — não é medição.</span>";
+  };
+  paintKcal();
   let sentEffort=undefined;
   const send=()=>{ const atual=sessionEffort(sess); if(sentEffort===atual) return; sentEffort=atual; syncPreparedSession(st,sess); };
   const close=()=>{ send(); wrap.remove(); renderBackground(); };
@@ -4297,6 +4463,7 @@ function showWorkoutDone(st, day, sess, startedAt){
     const status=wrap.querySelector("[data-finish-status]");
     if(status) status.textContent="Esforço "+v+"/10 · "+effortLabel(v)+" registrado ✓";
     const ok=wrap.querySelector(".finish-done-ok"); if(ok) ok.textContent="Fechar";
+    paintKcal();
     send();
   });
   const first=wrap.querySelector(current?".finish-done-ok":"[data-effort]");
@@ -4304,8 +4471,26 @@ function showWorkoutDone(st, day, sess, startedAt){
 }
 function finishWorkoutFlow(st, day, comment, startedAt){
   const sess=prepareSession(st, day.name, comment||"");
+  /* Cronômetro do aluno (39): fecha o tempo aqui e guarda só neste
+     aparelho. Sem botão Iniciar, vale o tempo da tela de execução.
+     Treinador: nada muda. */
+  let localFinish=null;
+  if(isStudentProfile()){
+    const t=activeWorkoutTimer(st);
+    const durationSec=t?workoutElapsedSec(t)
+      :(startedAt?Math.max(0,Math.floor((Date.now()-startedAt)/1000)):0);
+    if(t) clearWorkoutTimer();
+    if(durationSec>0){
+      localFinish={durationSec, kcalMin:null, kcalMax:null,
+        effort:sessionEffort(sess), weightKg:latestAssessmentWeightKg(st)};
+      const range=localFinish.effort
+        ?kcalEstimateRange(durationSec, localFinish.weightKg, localFinish.effort):null;
+      if(range){ localFinish.kcalMin=range.min; localFinish.kcalMax=range.max; }
+      saveWorkoutKcalRecord(st, localFinish);
+    }
+  }
   execState=null; currentTab="progresso"; render(); window.scrollTo(0,0);
-  showWorkoutDone(st, day, sess, startedAt);
+  showWorkoutDone(st, day, sess, startedAt, localFinish);
   return sess;
 }
 let retryingAcomp=false;
@@ -7606,6 +7791,7 @@ function viewTreino(){
       ?`<div class="card active-rest-today"><h2>🚶 Hoje é descanso ativo</h2><p>${esc(activeRestNote((st.week||[])[dow])||"Caminhada leve, cardio leve ou mobilidade — sem forçar.")}</p><p class="muted">Toque num treino acima se quiser ver outro dia.</p></div>`
       :'<div class="card">Hoje é descanso total. 😴 Toque num treino acima se quiser ver outro dia.</div>')
   :day?`<div class="card day-panel" id="dayCard">${isTrainer()?`<div class="row day-panel-head"><input class="day-name-input" data-plan-day-name="${selectedDayIdx}" value="${esc(day.name)}" aria-label="Nome do treino (editável)" title="Nome do treino — toque para editar"></div>`:`<h2>${esc(day.name)}</h2>`}
+    ${workoutTimerHtml(st,day)}
     <button class="btn primary big exec-start" id="startExec">▶️ Executar treino</button>
     <div id="exList">${day.exercises.map((e,i)=>exerciseCard(st,day,e,i)).join("")||'<p class="muted">Sem exercícios neste dia.</p>'}</div>
     ${isTrainer()?`<button class="btn" id="addExercise">➕ Acrescentar exercício</button>`:""}
@@ -7963,6 +8149,7 @@ function viewExecucao(st,day){
     </div>`;
   }).join("");
   return `<div class="card exec-card">
+    ${workoutTimerHtml(st,day)}
     <div class="exec-top">
       <button class="btn small" id="execBack">← Lista</button>
       <div class="exec-title"><small>${st.divisionName?esc(st.divisionName)+" · ":""}${esc(day.name)}</small></div>
@@ -8361,6 +8548,7 @@ function bindTreino(){
     const d=st.days[+b.dataset.addExPlan]; if(d) acrescentarExercicioEm(d);
   });
   const day=st.days[selectedDayIdx];
+  bindWorkoutTimer(st, day);
   if(execState && day && execState.dayId===day.id){ bindExecucao(st,day); return; }
   const startExec=$("#startExec");
   if(startExec && day) startExec.onclick=()=>{execState={studentId:st.id,dayId:day.id,idx:0,tab:"series",startedAt:Date.now()};render();window.scrollTo(0,0);};
@@ -9224,7 +9412,17 @@ function viewProgresso(){
   /* Aluno (atualizar=38): Evolução = séries planejadas na semana por
      grupamento + histórico. Evolução por exercício fica no ▶ da
      lista; evolução corporal/%/massa foram para a aba Avaliação. */
-  if(!isTrainer()) return evolucaoSemanalAlunoHtml(st)+historico;
+  if(!isTrainer()){
+    /* Histórico do aluno (39): tempo e gasto estimado guardados só
+       neste aparelho entram na linha do treino. */
+    const historicoAluno=`<details class="card section"><summary>Histórico · ${sessions.length} treino(s) finalizado(s)</summary>${sessions.slice().reverse().slice(0,14).map(s=>{
+      const rec=workoutKcalRecord(st,s.date);
+      const tempo=rec?workoutKcalText(rec):"";
+      const comentario=commentWithoutEffort(s.comment||"");
+      return `<div class="list-item"><span>${dataBR2(s.date)} — ${esc(s.dayName)}${tempo?`<br><span class="muted">${esc(tempo)}</span>`:""}</span><span class="muted">${esc(comentario)}</span></div>`;
+    }).join("")||'<p class="muted">Nenhum treino finalizado.</p>'}</details>`;
+    return evolucaoSemanalAlunoHtml(st)+historicoAluno;
+  }
   /* Treinador: Evolução enxuta (atualizar=26) sem mudança. */
   return studentPicker()+profileShortcuts(st,"progresso")+weeklyVolumeHtml(st)+exerciseEvolutionHtml(st)+bodyChartsHtml(st)+historico;
 }
