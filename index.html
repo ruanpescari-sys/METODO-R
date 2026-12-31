@@ -7,8 +7,7 @@
 <meta name="theme-color" content="#0b1f3a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20512%20512%22%3E%3Crect%20width%3D%22512%22%20height%3D%22512%22%20rx%3D%2296%22%20fill%3D%22%230b1f3a%22/%3E%3Ctext%20x%3D%22256%22%20y%3D%22350%22%20font-family%3D%22Arial%2Csans-serif%22%20font-size%3D%22300%22%20font-weight%3D%22900%22%20fill%3D%22%23d4af37%22%20text-anchor%3D%22middle%22%3ER%3C/text%3E%3C/svg%3E%0A" type="image/svg+xml">
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20512%20512%22%3E%3Crect%20width%3D%22512%22%20height%3D%22512%22%20rx%3D%2296%22%20fill%3D%22%230b1f3a%22/%3E%3Ctext%20x%3D%22256%22%20y%3D%22350%22%20font-family%3D%22Arial%2Csans-serif%22%20font-size%3D%22300%22%20font-weight%3D%22900%22%20fill%3D%22%23d4af37%22%20text-anchor%3D%22middle%22%3ER%3C/text%3E%3C/svg%3E%0A">
-<style>
-:root{--navy:#0b1f3a;--navy2:#122c52;--gold:#d4af37;--bg:#0a1626;--card:#13263f;--text:#f2f5fa;--muted:#a9b8cc;--line:#27405f;--ok:#35c759;--warn:#ffb340;--bad:#ff5a5a}
+<style>:root{--navy:#0b1f3a;--navy2:#122c52;--gold:#d4af37;--bg:#0a1626;--card:#13263f;--text:#f2f5fa;--muted:#a9b8cc;--line:#27405f;--ok:#35c759;--warn:#ffb340;--bad:#ff5a5a}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
 .topbar{position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;background:var(--navy);border-bottom:2px solid var(--gold)}
 .brand{display:flex;gap:10px;align-items:center}.brand small{display:block;color:var(--muted)}
@@ -456,9 +455,10 @@ main{padding-bottom:120px}
 .setrow.done input{background:rgba(53,199,89,.12);border-color:rgba(53,199,89,.55);color:#d9ffe2;font-weight:800}
 /* Biblioteca de vídeos */
 .lib-group{margin:16px 0 4px;color:var(--gold);font-size:.95rem;text-transform:uppercase;letter-spacing:.04em}
-.lib-item{align-items:flex-start}
-.lib-main{flex:1;min-width:0}
-.lib-actions{flex:0 0 auto}
+.lib-item{align-items:flex-start;flex-wrap:wrap}
+.lib-main{flex:1 1 200px;min-width:0;overflow-wrap:break-word}
+.lib-actions{flex:1 1 100%}
+.lib-actions .btn{flex:1 1 150px;min-height:44px}
 .lib-filters{margin:10px 0}
 .lib-filters>*{flex:1 1 160px}
 
@@ -829,7 +829,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=39 (base = atualizar=38 + cronômetro e gasto calórico aprovados por Ruan em 2026-12-31, SÓ no perfil do aluno: botão "Iniciar treino" na tela Hoje, cronômetro visível no topo durante o treino e retomado ao fechar/reabrir no mesmo dia (início guardado neste aparelho); ao finalizar, tempo total no resumo 🎉 e no histórico do aluno, com gasto calórico ESTIMADO em faixa (≈ X–Y kcal) por duração × peso da avaliação mais recente × sensação de esforço 1–10; sem peso na avaliação, mostra só o tempo. Duração/kcal ficam SÓ neste aparelho (localStorage): nada vai para o banco, nada aparece nem muda no perfil do treinador; o atualizar=31 recusado NÃO entra; um upload só, sem SQL) */
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=40 (base = atualizar=39 + correção dos vídeos enviados da biblioteca, foto do Ruan em 2026-12-31: card de vídeo enviado não espreme mais o texto — nome/descrição com largura normal e botões Substituir/Apagar na linha de baixo, em qualquer nome longo; e vídeo enviado para a biblioteca agora chega ao exercício já montado com vídeo vazio (propagação preenche vazio pela identidade, cura na entrada do treinador e em todo salvamento, sem sobrescrever link próprio/GIF escolhido/sem-midia), porque o aluno não lê a biblioteca, recebe o link gravado no exercício; o atualizar=31 recusado NÃO entra; um upload só, sem SQL) */
 /* Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -1842,11 +1842,11 @@ async function upsertLibraryEntry(name, group, video, opts){
      apagado do Storage, o vídeo dele quebra (404). O arquivo antigo só é
      apagado depois que nenhum aluno/biblioteca referencia mais ele e que
      os alunos alterados sincronizaram. */
-  if(oldUrl!==video){
-    const prop=await propagateLibraryVideo(name, video, oldUrl);
-    if(ok && prop.synced && oldUrl && isGalleryVideo(oldUrl))
-      await deleteGalleryVideoIfUnreferenced(oldUrl, entry.id);
-  }
+  /* atualizar=40: propaga SEMPRE, mesmo re-salvando a mesma URL —
+     é o caminho de cura dos exercícios vazios já montados. */
+  const prop=await propagateLibraryVideo(name, video, oldUrl);
+  if(ok && prop.synced && oldUrl && oldUrl!==video && isGalleryVideo(oldUrl))
+    await deleteGalleryVideoIfUnreferenced(oldUrl, entry.id);
   if(!opts.silent) toast(ok||!sb||!trainerUser ? "📚 “"+name+"” salvo na biblioteca de vídeos ✓" : "📚 Salvo neste aparelho. "+videoLibrarySyncError);
   return entry;
 }
@@ -1938,19 +1938,27 @@ async function propagateLibraryVideo(name, newUrl, oldUrl){
   newUrl=String(newUrl||"").trim();
   if(!newUrl) return {students:[], synced:true};
   const k=normExName(name);
+  const gifNome=defaultGifFor(name);
   const changed=[];
   (DB.students||[]).forEach(st=>{
+    if(st.demo || st.deleted || st.mergedInto) return;
     let touched=false;
     (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
       const cur=String(e.video||"").trim();
-      if(!cur || cur===newUrl) return;
+      if(cur===newUrl) return;
       /* Escolha dele neste exercício (GIF escolhido/sem mídia) não é
          sobrescrita pela biblioteca. Identidade, não desenho: vídeo
          do Stiff não propaga para o RDL (atualizar=30). */
       if(cur===SEM_MIDIA || gifEscolhidoSlug(cur)) return;
+      const sameIdentity=!!k && (normExName(e.name)===k
+        || (gifNome && (defaultGifFor(e.name)||{}).name===gifNome.name));
+      /* atualizar=40: exercício já montado com vídeo VAZIO recebe o
+         vídeo enviado — o aluno não lê a biblioteca, recebe o link
+         gravado no exercício. Pular o vazio fazia o treinador ver o
+         vídeo (fallback da biblioteca) e a aluna não. */
+      if(!cur){ if(sameIdentity){ e.video=newUrl; touched=true; } return; }
       const sameOld=!!oldUrl && cur===oldUrl;
-      const gifNome=defaultGifFor(name);
-      const sameNameGallery=!!k && (normExName(e.name)===k || (gifNome && (defaultGifFor(e.name)||{}).name===gifNome.name)) && isGalleryVideo(cur);
+      const sameNameGallery=sameIdentity && isGalleryVideo(cur);
       if(sameOld || sameNameGallery){ e.video=newUrl; touched=true; }
     }));
     if(touched) changed.push(st);
@@ -1964,6 +1972,28 @@ async function propagateLibraryVideo(name, newUrl, oldUrl){
     if(!ok) synced=false;
   }
   return {students:changed, synced};
+}
+/* atualizar=40: cura dos vídeos JÁ enviados antes desta correção —
+   exercício vazio com vídeo na biblioteca recebe o link e o aluno é
+   sincronizado uma vez. Sem exercício vazio casando, zero gravações
+   (abrir/recarregar continua sem escrever à toa). Só treinador. */
+async function curarVideosDaBibliotecaNosAlunos(){
+  if(!sb || !trainerUser || !videoLibrary().length) return 0;
+  const changed=[];
+  (DB.students||[]).forEach(st=>{
+    if(st.demo || st.deleted || st.mergedInto) return;
+    let touched=false;
+    (st.days||[]).forEach(d=>(d.exercises||[]).forEach(e=>{
+      if(!String(e.video||"").trim()){
+        const url=libraryVideoFor(e.name);
+        if(url){ e.video=url; touched=true; }
+      }
+    }));
+    if(touched && isUuid(st.remoteId)) changed.push(st);
+    else if(touched) save();
+  });
+  for(const st of changed) await syncStudent(st,{silent:true});
+  return changed.length;
 }
 function traduzErroUpload(err){
   const msg=String((err&&err.message)||err||"erro desconhecido");
@@ -2772,6 +2802,10 @@ async function syncStudentInner(st, opts){
   st.syncState="enviando"; st.syncError=""; st.syncWarnings=[]; st._erroConexaoSync=false; save(); if(opts.render!==false) renderBackground();
   try{
     await ensureTrainer();
+    /* atualizar=40: salvar grava no exercício o vídeo da biblioteca
+       que o treinador já vê na tela — sem isso o banco (e a aluna)
+       ficavam com vídeo vazio. Só preenche vazio; escolha dele fica. */
+    applyLibraryVideos(st.days);
     const base = {trainer_id:trainerUser.id, name:st.name, access_code:st.code,
       division_name:st.divisionName||"", plan:st.plan||"", due_date:st.dueDate||null,
       goal:st.goal||"", restrictions:st.restrictions||"", cycle_start:st.cycleStart||null};
@@ -3520,6 +3554,7 @@ async function loadRemoteStudentsInner(){
   save();
   await refreshPosturalAll(ids, localIdByRemote);
   await loadVideoLibrary();
+  await curarVideosDaBibliotecaNosAlunos();
   await talvezSalvarTodosNaEntrada();
   await retryPendingComments();
   await retryPendingAcomp();
@@ -7107,12 +7142,11 @@ function bindBiblioteca(){
         const oldUrl=String(x.video||"");
         x.group=group; x.video=url; save();
         const sincronizou=await syncLibraryEntry(x);
-        if(oldUrl!==url || oldName){
-          let prop=await propagateLibraryVideo(name, url, oldUrl);
-          if(oldName){ const p2=await propagateLibraryVideo(oldName, url, oldUrl); prop={synced:prop.synced&&p2.synced}; }
-          if(sincronizou && prop.synced && oldUrl && isGalleryVideo(oldUrl))
-            await deleteGalleryVideoIfUnreferenced(oldUrl, x.id);
-        }
+        /* atualizar=40: editar/re-salvar também propaga (cura vazio). */
+        let prop=await propagateLibraryVideo(name, url, oldUrl);
+        if(oldName){ const p2=await propagateLibraryVideo(oldName, url, oldUrl); prop={synced:prop.synced&&p2.synced}; }
+        if(sincronizou && prop.synced && oldUrl && oldUrl!==url && isGalleryVideo(oldUrl))
+          await deleteGalleryVideoIfUnreferenced(oldUrl, x.id);
       }
       bibliotecaEditId=null;
     } else {
