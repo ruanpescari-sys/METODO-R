@@ -708,6 +708,18 @@ table{display:block;overflow-x:auto;max-width:100%}
 .finish-done-time{margin:0 0 6px;font-size:1.05rem}
 .finish-done-kcal{margin:0 0 18px;line-height:1.45}
 .finish-done-kcal strong{color:var(--gold);font-size:1.15rem}
+
+/* atualizar=41: painel de gestão, feedback, cartões arrastáveis */
+.painel-gestao .painel-titulo{margin:14px 0 6px;font-size:15px}
+.painel-gestao .painel-acoes{gap:6px;flex-wrap:nowrap}
+.feedback-card{border-color:var(--gold)}
+.feedback-stars{display:flex;gap:4px;margin:8px 0}
+.feedback-star{background:none;border:none;font-size:34px;line-height:1;padding:4px 6px;color:var(--muted);cursor:pointer}
+.feedback-star.active{color:var(--gold)}
+.feedback-item{align-items:flex-start}
+.day-chips.is-trainer .day-chip{touch-action:none}
+.day-chip-wrap.drop-target .day-chip{outline:2px dashed var(--gold);outline-offset:2px}
+.day-chip-wrap.drag-source{opacity:.55}
 </style>
 </head>
 <body>
@@ -829,7 +841,7 @@ window.METODO_R_CONFIG = {
 })();
 </script>
 <script>
-/* App de Treinamento Método R — versão externa (PWA) · atualizar=40 (base = atualizar=39 + correção dos vídeos enviados da biblioteca, foto do Ruan em 2026-12-31: card de vídeo enviado não espreme mais o texto — nome/descrição com largura normal e botões Substituir/Apagar na linha de baixo, em qualquer nome longo; e vídeo enviado para a biblioteca agora chega ao exercício já montado com vídeo vazio (propagação preenche vazio pela identidade, cura na entrada do treinador e em todo salvamento, sem sobrescrever link próprio/GIF escolhido/sem-midia), porque o aluno não lê a biblioteca, recebe o link gravado no exercício; o atualizar=31 recusado NÃO entra; um upload só, sem SQL) */
+/* App de Treinamento Método R — versão externa (PWA) · atualizar=41 (base = atualizar=40 + painel de gestão no lugar do Precisam de atenção, cobrança no WhatsApp dentro do bloco Plano, cartões de treino arrastáveis com dias em ordem, feedback da aluna a cada 45 dias/renovação/vencimento sem renovar; SQL novo supabase/feedbacks-cobranca.sql; o atualizar=31 recusado NÃO entra) (base anterior atualizar=40 = atualizar=39 + correção dos vídeos enviados da biblioteca, foto do Ruan em 2026-12-31: card de vídeo enviado não espreme mais o texto — nome/descrição com largura normal e botões Substituir/Apagar na linha de baixo, em qualquer nome longo; e vídeo enviado para a biblioteca agora chega ao exercício já montado com vídeo vazio (propagação preenche vazio pela identidade, cura na entrada do treinador e em todo salvamento, sem sobrescrever link próprio/GIF escolhido/sem-midia), porque o aluno não lê a biblioteca, recebe o link gravado no exercício; o atualizar=31 recusado NÃO entra; um upload só, sem SQL) */
 /* Sem Supabase configurado: roda em modo local (localStorage), ideal para testar.
    Com config.js preenchido: login do treinador via Supabase Auth e aluno pelo link de
    convite (?aluno=CODIGO, entra direto sem digitar nada) ou, como alternativa manual,
@@ -1263,7 +1275,7 @@ function makeStudent(name, division){
   days.forEach(day=>{day.id=uid(); day.exercises.forEach(e=>e.id=uid());});
   return {id:uid(), name, code:(typeof DB!=="undefined"&&DB&&DB.students)?uniqueStudentCode():code6(), divisionName:division?division.name:"", days,
     week:(()=>{ const slots={1:[0],2:[0,3],3:[0,2,4],4:[0,1,3,4],5:[0,1,2,3,4],6:[0,1,2,3,4,5],7:[0,1,2,3,4,5,6]}[Math.min(days.length,7)]||[]; const w=[null,null,null,null,null,null,null]; slots.forEach((slot,i)=>{ if(days[i]) w[slot]=days[i].id; }); return w; })(),
-    plan:"", dueDate:"", goal:"", restrictions:"", cycleStart:"", anamnesis:{}, billing:{block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]}};
+    plan:"", dueDate:"", goal:"", restrictions:"", cycleStart:"", anamnesis:{}, billing:{block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",whatsapp:"",history:[]}};
 }
 
 /* ---------- Aluno duplicado no aparelho ----------
@@ -1368,7 +1380,7 @@ function normalizeDb(db){
   /* Entrada corrompida (null/texto) em qualquer lista é descartada,
      nunca derruba a abertura do app. */
   const soObjetos=a=>Array.isArray(a)?a.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)):[];
-  ["students","logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","videoLibrary"].forEach(k=>{ db[k]=soObjetos(db[k]); });
+  ["students","logs","checkins","photos","posturalPhotos","posturalComments","habits","comments","sessions","messages","assessments","videoLibrary","feedbacks"].forEach(k=>{ db[k]=soObjetos(db[k]); });
   db.deletedLogs=soObjetos(db.deletedLogs);
   if(!Array.isArray(db.divisions)||!db.divisions.length) db.divisions=divisionTemplates();
   db.divisions=soObjetos(db.divisions);
@@ -1376,7 +1388,7 @@ function normalizeDb(db){
   ensureFullBodyMisto4x(db.divisions);
   db.divisions.forEach(dv=>{ dv.days=soObjetos(dv.days); dv.days.forEach(d=>{ d.exercises=soObjetos(d.exercises).map(sanitizeExercise); }); });
   db.extraSets=db.extraSets&&typeof db.extraSets==="object"?db.extraSets:{};
-  db.settings=Object.assign({whatsappGroupUrl:"",whatsappGroupDisabled:false,ownerId:"",studentCode:""},db.settings||{});
+  db.settings=Object.assign({whatsappGroupUrl:"",whatsappGroupDisabled:false,ownerId:"",studentCode:"",pixKey:"",pixDirty:false},db.settings||{});
   db.students.forEach(x=>{
     x.name=String(x.name||"Aluno").slice(0,80);
     x.days=soObjetos(x.days);
@@ -1384,7 +1396,7 @@ function normalizeDb(db){
       d.exercises=soObjetos(d.exercises).map(sanitizeExercise); });
     x.week=normalizeWeek(x.week);
     x.anamnesis=x.anamnesis&&typeof x.anamnesis==="object"?x.anamnesis:{};
-    x.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},x.billing||{});
+    x.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",whatsapp:"",history:[]},x.billing||{});
     if(!Array.isArray(x.billing.history)) x.billing.history=[];
     if(x.code) x.code=String(x.code).trim().toUpperCase();
     /* atualizar=33: "enviando" gravado no aparelho é salvamento que foi
@@ -3054,10 +3066,11 @@ function studentFingerprint(st){
      Sem canonizar, cada abertura virava "pendência" fantasma e o app
      salvava um aluno por um sem o Ruan alterar nada. Só mudança de
      conteúdo de verdade muda este hash. */
-  const billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},st.billing||{});
+  const billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",whatsapp:"",history:[]},st.billing||{});
   billing.block=!!billing.block; billing.amount=String(billing.amount??"").trim();
   billing.cycleMonths=[1,3,6,12].includes(+billing.cycleMonths)?+billing.cycleMonths:1;
   billing.payLink=billing.payLink?safeHttpUrl(billing.payLink):"";
+  billing.whatsapp=String(billing.whatsapp||"").replace(/\D/g,"");
   if(!Array.isArray(billing.history)) billing.history=[];
   const anamnesis=Object.assign({},st.anamnesis||{});
   if(!anamnesis.objetivo && st.goal) anamnesis.objetivo=st.goal;
@@ -3430,6 +3443,13 @@ async function loadRemoteStudentsInner(){
      ficar só neste aparelho para sempre. */
   if(DB.settings&&DB.settings.divisionsDirty) syncDivisionTemplates();
   if(DB.settings&&DB.settings.whatsappDirty) syncWhatsappGroup();
+  try{
+    const {data:pixRow,error:pixErr}=await sb.from("trainers").select("pix_key").eq("id",trainerUser.id).maybeSingle();
+    if(!pixErr && pixRow && !(DB.settings&&DB.settings.pixDirty)){
+      DB.settings=DB.settings||{}; DB.settings.pixKey=String(pixRow.pix_key||"");
+    }
+  }catch(e){ console.warn("pix_key load",e); }
+  if(DB.settings&&DB.settings.pixDirty) syncPixKey();
   const {data:students,error} = await sb.from("students").select("*").eq("trainer_id", trainerUser.id).order("created_at");
   if(error){ console.warn("loadRemoteStudents",error); toast("⚠️ Não carregou os alunos do banco agora; mantive os dados deste aparelho. Confira a internet e reabra o app."); return; }
   DB.students=DB.students.filter(x=>!x.demo); // demonstracao nunca entra no banco
@@ -3497,7 +3517,7 @@ async function loadRemoteStudentsInner(){
     }));
     const fresh={id:localId, remoteId:rs.id, name:rs.name, code:rs.access_code, divisionName:rs.division_name||"",
       days:myDays, week:normalizeWeek(rs.week_schedule).map(w=>residueDayIds.includes(w)?null:w),
-      plan:rs.plan||"", dueDate:rs.due_date||"", goal:rs.goal||"", restrictions:rs.restrictions||"", cycleStart:rs.cycle_start||"", anamnesis:rs.anamnesis||{}, billing:Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},rs.billing||{}), syncState:"ok", syncError:""};
+      plan:rs.plan||"", dueDate:rs.due_date||"", goal:rs.goal||"", restrictions:rs.restrictions||"", cycleStart:rs.cycle_start||"", anamnesis:rs.anamnesis||{}, billing:Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",whatsapp:"",history:[]},rs.billing||{}), syncState:"ok", syncError:""};
     fresh.residueDayIds=residueDayIds;
     fresh.residueExIds=residueExIds;
     fresh.knownDayIds=[...new Set([...myDays.map(d=>d.remoteId),...residueDayIds])];
@@ -3532,6 +3552,13 @@ async function loadRemoteStudentsInner(){
   DB.comments = DB.comments.concat((prevComments||[]).filter(c=>
     !isCommentDeleted(c) && c.syncState!=="ok" && !isUuid(c.remoteId||c.id) && studentIdsNow.has(c.studentId) &&
     !(c.clientId && remoteCommentClients.has(c.clientId))));
+  /* Feedbacks (atualizar=41): busca separada — antes do SQL rodado a
+     tabela não existe e o resto do carregamento não pode cair por isso. */
+  try{
+    const fbRes=await fetchAllPaged(()=>sb.from("student_feedbacks").select("*").in("student_id", ids).order("created_at"));
+    if(fbRes && !fbRes.error && Array.isArray(fbRes.data))
+      DB.feedbacks=fbRes.data.map(r=>feedbackFromRemote(r, localIdByRemote[r.student_id])).filter(f=>f.studentId);
+  }catch(e){ console.warn("student_feedbacks load",e); }
   if(chatMsgs){
     const prevMsgs=DB.messages||[];
     DB.messages = chatMsgs.map(m=>({id:m.id, remoteId:m.id, clientId:m.client_id||"", studentId:localIdByRemote[m.student_id], sender:m.sender,
@@ -4207,7 +4234,8 @@ function bindWorkoutTimer(st, day){
 function sessionFromRemote(r, studentId, studentCode){
   const comment=r.comment||"";
   return {id:r.id, remoteId:r.id, studentId, studentCode:studentCode||"", date:r.session_date,
-    dayName:r.day_name||"", comment, effort:effortFromComment(comment), syncState:"ok", syncError:""};
+    dayName:r.day_name||"", comment, effort:effortFromComment(comment),
+    createdAt:r.created_at||"", syncState:"ok", syncError:""};
 }
 /* Resposta inesperada do banco (ex.: true/objeto sem data) nunca
    sobrescreve o registro local nem apaga a data — tela nao quebra. */
@@ -4392,7 +4420,7 @@ function prepareSession(st, dayName, comment){
   let sess=DB.sessions.find(x=>x.studentId===st.id && x.date===todayISO());
   if(!sess){
     sess={id:uid(), studentId:st.id, studentCode:st.code, date:todayISO(),
-      dayName:dayName||"", comment:"", effort:null};
+      dayName:dayName||"", comment:"", effort:null, createdAt:new Date().toISOString()};
     DB.sessions.push(sess);
   }
   if(dayName && sess.dayName && !sess.dayName.split(" + ").includes(dayName)) sess.dayName=sess.dayName+" + "+dayName;
@@ -4838,6 +4866,7 @@ function refreshStudentBundle(st){
   seguro(refreshStudentLogs(st).then(()=>{ snapshotKnown(); if(session && session.role==="student") renderBackground(); }));
   seguro(retryPendingAnamnesis(st)); seguro(retryPendingLogs());
   seguro(refreshCheckinsHabits(st).then(()=>{ if(session && session.role==="student") renderBackground(); }));
+  seguro(refreshStudentFeedbacks(st).then(()=>{ if(session && session.role==="student") renderBackground(); }));
 }
 async function entrarComoAluno(rawCode, viaConvite){
   const attempt=++authAttempt;
@@ -4871,7 +4900,7 @@ async function entrarComoAlunoInner(rawCode, viaConvite, attempt){
       st.remoteId = data.id; st.name = data.name||st.name;
       st.syncState="ok"; st.syncError="";
       st.divisionName = data.division_name||""; st.plan = data.plan||""; st.dueDate = data.due_date||"";
-      if(data.billing) st.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},data.billing);
+      if(data.billing) st.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",whatsapp:"",history:[]},data.billing);
       if(data.whatsapp_group_url!==undefined){ DB.settings=DB.settings||{};
         if(data.whatsapp_group_url===""){ DB.settings.whatsappGroupUrl=""; DB.settings.whatsappGroupDisabled=true; }
         else if(data.whatsapp_group_url){ DB.settings.whatsappGroupUrl=data.whatsapp_group_url; DB.settings.whatsappGroupDisabled=false; } }
@@ -5127,7 +5156,7 @@ function bindWhatsappSettings(){
 }
 
 /* ---------- Cobrança, notificações e fotos de evolução ---------- */
-function billingOf(st){ st.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},st.billing||{}); return st.billing; }
+function billingOf(st){ st.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",whatsapp:"",history:[]},st.billing||{}); return st.billing; }
 /* Data de começo do plano: fica dentro de billing (jsonb já sincronizado e
    devolvido ao aluno pelo student_by_code) — sem SQL novo. */
 function localTodayISO(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
@@ -5164,6 +5193,7 @@ function planDatesStripHtml(st){
       <label>Vencimento<input id="planDueTop" type="date" value="${esc(st.dueDate||"")}"></label>
       <button class="btn small primary" id="savePlanDatesTop">Salvar datas</button>
       <button class="btn small" data-goto="cobranca" data-student="${esc(st.id)}">Plano e cobrança</button>
+      ${whatsappAluno(st)?`<button class="btn small" data-cobrar-whats="${esc(st.id)}">💬 Cobrar no WhatsApp</button>`:""}
     </div></div>`;
 }
 function dueDays(st){
@@ -5196,6 +5226,9 @@ function readBillingForm(st){
   if(pay && !safeHttpUrl(pay)) return "⚠️ Link de pagamento inválido — cole o link completo, ex.: mercadopago.com.br/...";
   const amount=$("#billAmount").value.trim();
   if(amount && !/^\d{1,7}([.,]\d{1,2})?$/.test(amount)) return "⚠️ Valor inválido — use só números, ex.: 200 ou 199,90.";
+  const whatsRaw=$("#billWhatsapp")?$("#billWhatsapp").value.trim():"";
+  const whats=whatsRaw.replace(/\D/g,"");
+  if(whatsRaw && (whats.length<10||whats.length>13)) return "⚠️ WhatsApp inválido — digite DDD + número, ex.: 41 99999-9999.";
   const start=$("#billStart")?$("#billStart").value:"", due=$("#due").value;
   if(start&&!validISODate(start)) return "⚠️ Data de começo inválida.";
   if(due&&!validISODate(due)) return "⚠️ Vencimento inválido.";
@@ -5203,7 +5236,7 @@ function readBillingForm(st){
   st.plan=$("#plan").value.trim().slice(0,80); st.dueDate=due;
   const b=billingOf(st); b.startDate=start; b.amount=amount;
   b.cycleMonths=[1,3,6,12].includes(+$("#billCycle").value)?+$("#billCycle").value:1;
-  b.payLink=pay?safeHttpUrl(pay):""; b.block=$("#billBlock").checked;
+  b.payLink=pay?safeHttpUrl(pay):""; b.block=$("#billBlock").checked; b.whatsapp=whats;
   return "";
 }
 function markPaid(st){
@@ -5233,10 +5266,12 @@ function billingCardHtml(st){
       </select></label>
     </div>
     <label>Link de pagamento deste aluno (opcional)<input id="billPayLink" value="${esc(b.payLink)}" placeholder="Vazio = site Método R (Pix/cartão)"></label>
+    <label>WhatsApp da aluna (para cobrança)<input id="billWhatsapp" inputmode="tel" autocomplete="tel" value="${esc(b.whatsapp||"")}" placeholder="Ex.: 41 99999-9999"></label>
     <label class="check-row"><input type="checkbox" id="billBlock" ${b.block?"checked":""}> Bloqueio suave após o vencimento (aluno vê aviso + pagar, sem treino)</label>
     <div class="row">
       <button class="btn primary" id="savePlan">Salvar cobrança</button>
       <button class="btn" id="markPaid">✅ Marcar como pago e renovar</button>
+      ${whatsappAluno(st)?`<button class="btn" data-cobrar-whats="${esc(st.id)}">💬 Cobrar no WhatsApp</button>`:""}
     </div>
     ${payLinkFor(st)?`<div class="row"><a class="btn primary big pay-btn" style="text-decoration:none;text-align:center" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">💳 Abrir link de pagamento / site</a></div>`:""}
     ${b.lastPaidAt?`<p class="muted">Último pagamento: ${dataBR2(b.lastPaidAt)}</p>`:""}
@@ -5298,9 +5333,207 @@ function bindBilling(st){
   };
 }
 
+/* ---------- Cobrança no WhatsApp (atualizar=41) ----------
+   Botão dentro do bloco Plano: abre o WhatsApp da aluna com a mensagem
+   pronta; quem confere e envia é o Ruan — nada automático. WhatsApp da
+   aluna fica em billing.whatsapp (jsonb já sincronizado, sem SQL novo);
+   a chave Pix fica nas configurações (Mais) e sincroniza em
+   trainers.pix_key (SQL feedbacks-cobranca.sql). */
+function whatsappAluno(st){
+  const d=String(billingOf(st).whatsapp||"").replace(/\D/g,"");
+  if(d.length<10||d.length>13) return "";
+  return d.length<=11 ? "55"+d : d;
+}
+function pixKeyOf(){ return String((DB.settings&&DB.settings.pixKey)||"").trim(); }
+function mensagemCobranca(st){
+  const b=billingOf(st), s=billingStatus(st);
+  const nome=String(st.name||"").trim().split(/\s+/)[0]||st.name;
+  const valor=b.amount?" de R$ "+String(b.amount).replace(".",","):"";
+  const quando=st.dueDate?dataBR2(st.dueDate):"";
+  const verbo=s.days!==null&&s.days<0?"venceu em":"vence em";
+  return "Olá, "+nome+"! Passando pra lembrar que seu plano Método R"+valor+" "+verbo+" "+quando+
+    ". Pra renovar, é só fazer o Pix pra chave "+pixKeyOf()+
+    " e me mandar o comprovante por aqui. Qualquer dúvida, me chama. 💪";
+}
+function cobrarWhatsApp(st){
+  if(!st) return;
+  const whats=whatsappAluno(st);
+  if(!whats){ toast("⚠️ Cadastre o WhatsApp de "+st.name+" em Plano e cobrança para cobrar por lá."); return; }
+  if(!pixKeyOf()){
+    toast("⚠️ Falta sua chave Pix: cadastre em Mais → Chave Pix para cobrança. A mensagem não foi aberta sem ela.");
+    currentTab="mais"; render(); window.scrollTo(0,0); return;
+  }
+  if(!st.dueDate){ toast("⚠️ Defina o vencimento do plano de "+st.name+" antes de cobrar."); return; }
+  window.open("https://wa.me/"+whats+"?text="+encodeURIComponent(mensagemCobranca(st)),"_blank","noopener");
+}
+function bindCobrarWhats(){
+  document.querySelectorAll("[data-cobrar-whats]").forEach(b=>b.onclick=()=>{
+    const st=DB.students.find(x=>x.id===b.dataset.cobrarWhats);
+    cobrarWhatsApp(st);
+  });
+}
+async function syncPixKey(){
+  if(!sb||!trainerUser) return false;
+  try{
+    await ensureTrainer();
+    const {data,error}=await sb.from("trainers").update({pix_key:pixKeyOf()}).eq("id",trainerUser.id).select("id");
+    if(error) throw error;
+    if(!data||!data.length) throw new Error("perfil não encontrado");
+    DB.settings=DB.settings||{}; DB.settings.pixDirty=false; save(); return true;
+  }catch(e){
+    console.warn("pix_key",e);
+    toast(faltaSchemaBanco(e,["pix_key"])
+      ?"⚠️ Chave Pix salva neste aparelho. Para sincronizar, rode supabase/feedbacks-cobranca.sql no SQL Editor (https://supabase.com/dashboard/project/qybeaywkmgrfxjezsfjd/sql/new)."
+      :"⚠️ Chave Pix salva só neste aparelho: "+traduzErroSync(e));
+    return false;
+  }
+}
+function pixSettingsHtml(){
+  if(!isTrainer()) return "";
+  return `<details class="card section" ${pixKeyOf()?"":"open"}><summary>💳 Chave Pix para cobrança${pixKeyOf()?" · cadastrada":""}</summary>
+    <p class="muted">Entra na mensagem pronta do botão “Cobrar no WhatsApp”, dentro do bloco Plano de cada aluna. Você confere e envia — nada sai automático.</p>
+    <label>Sua chave Pix<input id="pixKeyInput" value="${esc(pixKeyOf())}" placeholder="CPF, e-mail, telefone ou chave aleatória" autocomplete="off"></label>
+    <div class="row"><button class="btn primary" id="savePixKey">Salvar chave Pix</button></div>
+  </details>`;
+}
+function bindPixSettings(){
+  const b=$("#savePixKey"); if(!b) return;
+  b.onclick=async()=>{
+    DB.settings=DB.settings||{};
+    DB.settings.pixKey=String(($("#pixKeyInput")||{}).value||"").trim().slice(0,140);
+    DB.settings.pixDirty=true; save(); render();
+    const ok=await syncPixKey();
+    if(ok) toast(DB.settings.pixKey?"💳 Chave Pix salva e sincronizada.":"Chave Pix apagada.");
+    render();
+  };
+}
+
+/* ---------- Feedback da aluna (atualizar=41) ----------
+   Pesquisa de satisfação em 3 momentos: a cada 45 dias de plano, na
+   renovação e quando vence sem renovar. Cartão no topo do Hoje, nunca
+   obrigatório: "Agora não" volta no dia seguinte uma vez só, depois
+   some até o próximo ciclo. Resposta vai para student_feedbacks via
+   RPC (SQL feedbacks-cobranca.sql) e aparece no sino + painel de
+   gestão do treinador. Sem o SQL rodado, o cartão nem aparece (a
+   resposta não teria onde ficar salva). */
+let feedbackLoadedCode="", feedbackStars=0, feedbackCycleKey="";
+function feedbackFromRemote(r, studentId){
+  return {id:r.id, remoteId:r.id, studentId, stars:Math.round(clampNum(r.stars,1,5,0)),
+    body:String(r.body||""), allowTestimonial:!!r.allow_testimonial,
+    kind:String(r.kind||""), createdAt:r.created_at||"", readAt:r.read_at||null, syncState:"ok"};
+}
+function feedbacksOf(st){
+  return (DB.feedbacks||[]).filter(f=>f.studentId===st.id)
+    .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+function feedbackDismissState(){
+  try{ return JSON.parse(localStorage.getItem("metodoRfeedbackDismiss")||"{}"); }catch(e){ return {}; }
+}
+function feedbackDue(st){
+  if(!st || isTrainer()) return null;
+  if(feedbackLoadedCode!==(st.code||"")) return null; // só depois de ler o banco (SQL rodado)
+  const b=billingOf(st), hoje=localTodayISO(), dias=dueDays(st);
+  const fbs=feedbacksOf(st);
+  const ultimo=fbs[0]||null;
+  const ultimoData=ultimo?String(ultimo.createdAt||"").slice(0,10):"";
+  let due=null;
+  if(dias!==null && dias<0){
+    /* Venceu e não renovou: pergunta direta, uma vez por vencimento. */
+    if(!fbs.some(f=>f.kind==="vencimento" && String(f.createdAt||"").slice(0,10)>=(st.dueDate||"")))
+      due={kind:"vencimento",cycle:"vencimento:"+st.dueDate,question:"O que faltou pra você continuar?"};
+  } else if(b.lastPaidAt && validISODate(b.lastPaidAt) &&
+      (new Date(hoje+"T12:00")-new Date(b.lastPaidAt+"T12:00"))/86400000<=30 &&
+      !fbs.some(f=>f.kind==="renovacao" && String(f.createdAt||"").slice(0,10)>=b.lastPaidAt)){
+    due={kind:"renovacao",cycle:"renovacao:"+b.lastPaidAt,question:"Como está sendo treinar no Método R?"};
+  } else {
+    /* 45 dias corridos desde o começo (histórico mantém a âncora no
+       plano mensal) ou desde o último feedback, o que for mais tarde. */
+    const historico=(b.history||[]).map(h=>h.previousStart).filter(validISODate).sort();
+    const ancora=[historico[0],b.startDate,ultimoData].filter(validISODate).sort().pop()||"";
+    if(ancora && (new Date(hoje+"T12:00")-new Date(ancora+"T12:00"))/86400000>=45)
+      due={kind:"45dias",cycle:"45dias:"+ancora,question:"Como está sendo treinar no Método R?"};
+  }
+  if(!due) return null;
+  const dis=feedbackDismissState()[due.cycle];
+  if(dis && (dis.count>=2 || dis.lastDate===hoje)) return null;
+  return due;
+}
+function feedbackCardHtml(st){
+  const due=feedbackDue(st);
+  if(!due) return "";
+  if(feedbackCycleKey!==due.cycle){ feedbackCycleKey=due.cycle; feedbackStars=0; }
+  return `<div class="card feedback-card" data-feedback-kind="${esc(due.kind)}">
+    <h2>⭐ ${esc(due.question)}</h2>
+    <p class="muted">Sua opinião ajuda o Ruan a melhorar o Método R. Leva menos de um minuto e não trava seu treino.</p>
+    <div class="feedback-stars" role="radiogroup" aria-label="Nota de 1 a 5 estrelas">
+      ${[1,2,3,4,5].map(v=>`<button type="button" class="feedback-star ${v<=feedbackStars?"active":""}" data-feedback-star="${v}" role="radio" aria-checked="${v===feedbackStars}" aria-label="${v} estrela${v>1?"s":""}">${v<=feedbackStars?"★":"☆"}</button>`).join("")}
+    </div>
+    <label>Quer criticar, elogiar ou sugerir alguma coisa?<textarea id="feedbackBody" rows="3" maxlength="1000" placeholder="Escreve aqui (opcional)"></textarea></label>
+    <label class="check-row"><input type="checkbox" id="feedbackAllow"> Posso usar seu elogio como depoimento?</label>
+    <div class="row">
+      <button class="btn primary" id="feedbackSend">Enviar feedback</button>
+      <button class="btn ghost" id="feedbackLater">Agora não</button>
+    </div></div>`;
+}
+function bindFeedback(st){
+  const card=document.querySelector("[data-feedback-kind]");
+  if(!card) return;
+  card.querySelectorAll("[data-feedback-star]").forEach(b=>b.onclick=()=>{
+    feedbackStars=+b.dataset.feedbackStar;
+    card.querySelectorAll("[data-feedback-star]").forEach(x=>{
+      const v=+x.dataset.feedbackStar;
+      x.classList.toggle("active",v<=feedbackStars);
+      x.textContent=v<=feedbackStars?"★":"☆";
+      x.setAttribute("aria-checked",String(v===feedbackStars));
+    });
+  });
+  const later=$("#feedbackLater");
+  if(later) later.onclick=()=>{
+    const all=feedbackDismissState();
+    const cur=all[feedbackCycleKey]||{count:0,lastDate:""};
+    all[feedbackCycleKey]={count:cur.count+1,lastDate:localTodayISO()};
+    try{ localStorage.setItem("metodoRfeedbackDismiss",JSON.stringify(all)); }catch(e){}
+    feedbackStars=0; render();
+  };
+  const send=$("#feedbackSend");
+  if(send) send.onclick=async()=>{
+    if(!feedbackStars){ toast("Toque nas estrelas para dar sua nota ⭐"); return; }
+    if(send.disabled) return; send.disabled=true;
+    const body=String(($("#feedbackBody")||{}).value||"").trim().slice(0,1000);
+    const allow=!!($("#feedbackAllow")||{}).checked;
+    const kind=card.dataset.feedbackKind;
+    try{
+      if(!sb || !st.code) throw new Error("sem conexão");
+      const clientId="feedback:"+(st.code||st.id)+":"+feedbackCycleKey;
+      const {data,error}=await comTimeout(sb.rpc("student_send_feedback",
+        {p_code:st.code,p_stars:feedbackStars,p_body:body,p_allow_testimonial:allow,p_kind:kind,p_client_id:clientId}),20000);
+      if(error||!data) throw error||new Error("student_send_feedback retornou vazio");
+      DB.feedbacks=(DB.feedbacks||[]).filter(f=>f.id!==data);
+      DB.feedbacks.push({id:data,remoteId:data,studentId:st.id,stars:feedbackStars,body,
+        allowTestimonial:allow,kind,createdAt:new Date().toISOString(),readAt:null,syncState:"ok"});
+      save(); feedbackStars=0; render();
+      toast("⭐ Obrigado pelo feedback! O Ruan vai ler com atenção.");
+    }catch(e){
+      console.warn("feedback",e); send.disabled=false;
+      toast("⚠️ Não consegui enviar agora. Confira a internet e toque em Enviar de novo — seu treino continua liberado.");
+    }
+  };
+}
+async function refreshStudentFeedbacks(st){
+  if(!st||!sb||!st.code) return false;
+  try{
+    const {data,error}=await comTimeout(sb.rpc("student_feedbacks",{p_code:st.code}),20000);
+    if(error) throw error;
+    DB.feedbacks=(DB.feedbacks||[]).filter(f=>f.studentId!==st.id)
+      .concat((data||[]).map(r=>feedbackFromRemote(r,st.id)));
+    feedbackLoadedCode=st.code; save();
+    return true;
+  }catch(e){ console.warn("student_feedbacks",e); return false; }
+}
+
 /* Notificações: dentro do app sempre; do navegador quando o aparelho permite.
    Push com o app fechado exige servidor de push (VAPID) — ver README. */
-let knownMsgIds=new Set(), knownSessionIds=new Set(), knownSessionEffort=new Map(), knownCommentIds=new Set(), notifPollTimer=null, notifBaselineDone=false;
+let knownMsgIds=new Set(), knownSessionIds=new Set(), knownSessionEffort=new Map(), knownCommentIds=new Set(), knownFeedbackIds=new Set(), notifPollTimer=null, notifBaselineDone=false;
 function notifiedKeys(){
   try{ return new Set(JSON.parse(localStorage.getItem("metodoRnotified")||"[]")); }catch(e){ return new Set(); }
 }
@@ -5340,6 +5573,11 @@ function collectAlerts(){
         text:unreadCommentRows.length+" comentário(s) de "+s.name+" no treino",tab:"treino",studentId:s.id});
       const st=billingStatus(s);
       if(st.days!==null&&st.days<=7) alerts.push({key:"due:"+s.id+":"+s.dueDate+":"+(st.days<0?"vencido":st.days===0?"hoje":"7d"),icon:"💳",text:s.name+" "+st.label,tab:"cobranca",studentId:s.id});
+    });
+    (DB.feedbacks||[]).filter(f=>!f.readAt).forEach(f=>{
+      const s=DB.students.find(y=>y.id===f.studentId); if(!s) return;
+      alerts.push({key:"feedback:"+f.id,icon:"⭐",kind:"feedback",feedbackId:f.id,
+        text:"Feedback da "+s.name+": "+f.stars+" estrela"+(f.stars>1?"s":""),tab:"alunos",studentId:s.id});
     });
     const recent=(DB.sessions||[]).filter(x=>{ const dias=(Date.now()-new Date(x.date+"T12:00"))/86400000; return dias>=-1&&dias<=2; })
       .sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,8);
@@ -5420,6 +5658,14 @@ function toggleNotifPanel(force){
     const a=alerts[+b.dataset.alert]; if(!a) return;
     if(a.studentId) currentStudentId=a.studentId;
     if(a.key.startsWith("due:")||a.key.startsWith("session:")) dismissAlerts([a]);
+    if(a.kind==="feedback" && a.feedbackId){
+      const f=(DB.feedbacks||[]).find(x=>x.id===a.feedbackId);
+      if(f && !f.readAt){
+        f.readAt=new Date().toISOString(); save();
+        if(sb && trainerUser && isUuid(f.remoteId||f.id))
+          sb.from("student_feedbacks").update({read_at:f.readAt}).eq("id",f.remoteId||f.id).then(()=>{},()=>{});
+      }
+    }
     if(a.kind==="comments" && a.studentId){
       const s=DB.students.find(x=>x.id===a.studentId);
       const first=(DB.comments||[]).filter(c=>c.studentId===a.studentId&&commentSender(c)==="student"&&!c.readAt&&c.syncState==="ok")
@@ -5459,6 +5705,7 @@ function snapshotKnown(){
   knownSessionIds=new Set((DB.sessions||[]).map(x=>x.id));
   knownSessionEffort=new Map((DB.sessions||[]).map(x=>[x.id,sessionEffort(x)]));
   knownCommentIds=new Set((DB.comments||[]).map(c=>c.id));
+  knownFeedbackIds=new Set((DB.feedbacks||[]).map(f=>f.id));
   notifBaselineDone=true;
 }
 function detectNewEvents(){
@@ -5496,6 +5743,13 @@ function detectNewEvents(){
     browserNotify("Método R 🏋️",(s?s.name:"Aluno")+" finalizou "+detail+".","session:"+x.id+(eff?":effort"+eff:""));
     toast("🏋️ "+(s?s.name:"Aluno")+" finalizou o treino"+(eff?" · "+effortText(x):"")+".");
   });
+  if(isTrainer()) (DB.feedbacks||[]).forEach(f=>{
+    if(knownFeedbackIds.has(f.id)) return;
+    knownFeedbackIds.add(f.id);
+    const s=DB.students.find(x=>x.id===f.studentId);
+    browserNotify("Método R ⭐","Feedback da "+(s?s.name:"Aluna")+": "+f.stars+" estrela"+(f.stars>1?"s":"")+".","feedback:"+f.id);
+    toast("⭐ Feedback da "+(s?s.name:"Aluna")+": "+f.stars+" estrela"+(f.stars>1?"s":"")+".");
+  });
   // Vencimento: avisa 1x por vencimento (7 dias antes e no dia/atrasado).
   visibleAlerts().filter(a=>a.key.startsWith("due:")).forEach(a=>browserNotify("Método R 💳",a.text,a.key));
   renderNotifBadge();
@@ -5511,7 +5765,7 @@ async function refreshStudentData(){
     if(error||!data) return false;
     st.name=data.name||st.name; st.divisionName=data.division_name||"";
     st.plan=data.plan||""; st.dueDate=data.due_date||"";
-    if(data.billing) st.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",history:[]},data.billing);
+    if(data.billing) st.billing=Object.assign({block:false,amount:"",cycleMonths:1,payLink:"",startDate:"",lastPaidAt:"",whatsapp:"",history:[]},data.billing);
     if(data.whatsapp_group_url!==undefined){ DB.settings=DB.settings||{};
       if(data.whatsapp_group_url===""){ DB.settings.whatsappGroupUrl=""; DB.settings.whatsappGroupDisabled=true; }
       else if(data.whatsapp_group_url){ DB.settings.whatsappGroupUrl=data.whatsapp_group_url; DB.settings.whatsappGroupDisabled=false; } }
@@ -5523,7 +5777,7 @@ async function refreshStudentData(){
       exercises:(d.exercises||[]).map(exerciseFromRemote)}));
     st.week=normalizeWeek(data.week_schedule); normalizeStudentWeek(st);
     save();
-    await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st),refreshPostural(st),refreshCheckinsHabits(st),refreshStudentLogs(st)]);
+    await Promise.all([refreshChat(st,true),refreshExerciseComments(st),refreshStudentAssessments(st),refreshPhotos(st),refreshPostural(st),refreshCheckinsHabits(st),refreshStudentLogs(st),refreshStudentFeedbacks(st)]);
     await retryPendingAnamnesis(st); await retryPendingLogs();
     return true;
   }catch(e){ console.warn("refreshStudentData",e); return false; }
@@ -6334,20 +6588,46 @@ function bindShortcuts(){
 
 /* Alunos (Início + Alunos numa aba só): resumo, quem precisa de atenção,
    busca, lista com atalhos/convite/💾 Salvar e novo aluno. */
-function alunosAtencaoHtml(){
+/* Painel de gestão (atualizar=41): substitui o "Precisam de atenção"
+   num bloco só, recolhível — vencendo/vencidos com cobrança no
+   WhatsApp, quem sumiu, quem treinou hoje e os feedbacks. Lista
+   vazia não aparece; tudo vazio, o painel nem aparece. */
+function horaBR(iso){
+  const d=new Date(iso||"");
+  if(isNaN(d)) return "";
+  return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+}
+function painelGestaoHtml(){
   const today=todayISO();
   const ultimaSessao={}; DB.sessions.forEach(x=>{ if(validISODate(x.date)&&(!ultimaSessao[x.studentId]||x.date>ultimaSessao[x.studentId])) ultimaSessao[x.studentId]=x.date; });
-  const inactive=DB.students.filter(x=>{const d=ultimaSessao[x.id]; return !d || (Date.now()-new Date(d+"T12:00"))/86400000>=4;});
-  const dueSoon=DB.students.filter(x=>{const d=dueDays(x); return d!==null&&d<=7;});
-  const attMap=new Map();
-  inactive.forEach(x=>attMap.set(x.id,{s:x,label:"inativo há 4+ dias"}));
-  dueSoon.forEach(x=>{ const prev=attMap.get(x.id); const lbl="💳 "+billingStatus(x).label+(isBlocked(x)?" · bloqueado":"");
-    attMap.set(x.id,{s:x,label:prev?prev.label+" · "+lbl:lbl}); });
-  const attention=[...attMap.values()].sort((a,b)=>compararNomes(a.s.name,b.s.name));
-  if(!attention.length) return "";
-  return `<div class="card"><h2>Precisam de atenção</h2>
-    ${attention.map(({s:x,label})=>`<div class="list-item"><span>${esc(x.name)} <small class="muted">${esc(label)}</small></span><button class="btn small" data-open="${esc(x.id)}">Abrir</button></div>`).join("")}
-  </div>`;
+  const vencendo=DB.students.filter(x=>{const d=dueDays(x); return d!==null&&d<=7;})
+    .sort((a,b)=>dueDays(a)-dueDays(b)||compararNomes(a.name,b.name));
+  const inativos=DB.students.filter(x=>{const d=ultimaSessao[x.id]; return !d || (Date.now()-new Date(d+"T12:00"))/86400000>=4;})
+    .sort((a,b)=>compararNomes(a.name,b.name));
+  const hojeSessoes=DB.sessions.filter(x=>x.date===today)
+    .sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+  const feedbacks=[...(DB.feedbacks||[])].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,10);
+  if(!vencendo.length && !inativos.length && !hojeSessoes.length && !feedbacks.length) return "";
+  const resumo=[vencendo.length?vencendo.length+" vencendo":"",inativos.length?inativos.length+" sem treinar":"",hojeSessoes.length?hojeSessoes.length+" treinaram hoje":""].filter(Boolean).join(" · ");
+  const secao=(titulo,rows)=>rows?`<h3 class="painel-titulo">${titulo}</h3>${rows}`:"";
+  return `<details class="card section painel-gestao" id="painelGestao" open><summary>📊 Painel de gestão${resumo?" · "+esc(resumo):""}</summary>
+  ${secao("💳 Vencendo em até 7 dias ou vencidos",vencendo.map(x=>{
+    const b=billingOf(x);
+    return `<div class="list-item"><span>${esc(x.name)} <small class="muted">${b.amount?"R$ "+esc(String(b.amount).replace(".",","))+" · ":""}${esc(billingStatus(x).label)}${x.dueDate?" ("+dataBR2(x.dueDate)+")":""}${isBlocked(x)?" · bloqueado":""}</small></span>
+    <span class="row painel-acoes">${whatsappAluno(x)?`<button class="btn small" data-cobrar-whats="${esc(x.id)}">💬 Cobrar</button>`:""}<button class="btn small" data-open="${esc(x.id)}">Abrir</button></span></div>`;
+  }).join(""))}
+  ${secao("😴 Sem treinar há 4+ dias",inativos.map(x=>
+    `<div class="list-item"><span>${esc(x.name)} <small class="muted">inativo há 4+ dias</small></span><button class="btn small" data-open="${esc(x.id)}">Abrir</button></div>`).join(""))}
+  ${secao("🏋️ Treinaram hoje",hojeSessoes.map(x=>{
+    const s=DB.students.find(y=>y.id===x.studentId); if(!s) return "";
+    const hora=horaBR(x.createdAt), eff=effortText(x);
+    return `<div class="list-item"><span>${esc(s.name)} <small class="muted">${hora?hora+" · ":""}${esc(x.dayName||"treino")}${eff?" · "+esc(eff):""}</small></span><button class="btn small" data-open="${esc(s.id)}">Abrir</button></div>`;
+  }).join(""))}
+  ${secao("⭐ Feedbacks das alunas",feedbacks.map(f=>{
+    const s=DB.students.find(y=>y.id===f.studentId);
+    return `<div class="list-item feedback-item"><span>${"★".repeat(f.stars)}${"☆".repeat(5-f.stars)} <strong>${esc(s?s.name:"Aluna")}</strong> <small class="muted">${dataBR2(String(f.createdAt||"").slice(0,10))}${f.allowTestimonial?" · autorizou depoimento":""}</small>${f.body?`<br><small>${esc(f.body)}</small>`:""}</span>${s?`<button class="btn small" data-open="${esc(s.id)}">Abrir</button>`:""}</div>`;
+  }).join(""))}
+  </details>`;
 }
 function viewAlunos(){
   const today=todayISO();
@@ -6361,7 +6641,7 @@ function viewAlunos(){
   <div id="studentListWrap" ${alunosMinimizado?'class="hidden"':""}>
   <input id="searchStudent" placeholder="Buscar aluno pelo nome" aria-label="Buscar aluno pelo nome">
   <div id="studentList">${ordenados.map(x=>studentRow(x)).join("")||'<p class="muted">Nenhum aluno ainda.</p>'}</div></div></div>
-  ${alunosAtencaoHtml()}
+  ${painelGestaoHtml()}
   <details class="card section"><summary>＋ Novo aluno</summary>
     <label>Nome <input id="newName"></label>
     <label>Divisão pré-estabelecida<select id="newDivision"><option value="" selected>Em branco (sem divisão)</option>${DB.divisions.map(d=>`<option value="${esc(d.id)}">${esc(d.name)} · ${(d.days||[]).length} treino${(d.days||[]).length===1?"":"s"}</option>`).join("")}</select></label>
@@ -6385,7 +6665,7 @@ function studentRow(s){
   ${studentShortcuts(s)}</div>`;
 }
 function bindAlunos(){
-  bindShortcuts(); bindImportarButtons();
+  bindShortcuts(); bindImportarButtons(); bindCobrarWhats();
   const toggleAlunos=$("#toggleStudentList");
   if(toggleAlunos) toggleAlunos.onclick=()=>{
     alunosMinimizado=!alunosMinimizado;
@@ -6397,8 +6677,8 @@ function bindAlunos(){
   };
   document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{if(b.dataset.open!==currentStudentId){execState=null;execCommentPrefill="";}currentStudentId=b.dataset.open;selectedDayIdx=null;planViewMode="dia";currentTab="treino";render();window.scrollTo(0,0);});
   $("#searchStudent").oninput=e=>{const q=normExName(e.target.value);document.querySelectorAll("#studentList .list-item").forEach(i=>i.style.display=i.dataset.name.includes(q)?"":"none");
-    const att=[...document.querySelectorAll("h2")].find(h=>h.textContent.includes("Precisam de atenção"));
-    if(att&&att.parentElement) att.parentElement.querySelectorAll(".list-item").forEach(i=>i.style.display=normExName(i.textContent).includes(q)?"":"none");};
+    const painel=$("#painelGestao");
+    if(painel) painel.querySelectorAll(".list-item").forEach(i=>i.style.display=normExName(i.textContent).includes(q)?"":"none");};
   const copySel=$("#copySource"), copyBtn=$("#copyStudent");
   /* Copiar só com escolha explícita: em branco o botão fica desligado. */
   if(copySel&&copyBtn) copySel.onchange=()=>{ copyBtn.disabled=!copySel.value; };
@@ -6470,6 +6750,7 @@ function viewMais(){
     <button class="btn mais-item" data-mais-goto="biblioteca"><span aria-hidden="true">📚</span><span><strong>Biblioteca de vídeos e GIFs</strong><small>GIFs de execução, seus vídeos e upload da galeria</small></span><span aria-hidden="true">›</span></button>
   </div></div>
   ${faceIdSettingsHtml()}
+  ${pixSettingsHtml()}
   ${whatsappSettingsHtml()}`;
 }
 function faceIdSettingsHtml(){
@@ -6498,6 +6779,7 @@ function bindFaceIdSettings(){
 }
 function bindMais(){
   bindFaceIdSettings();
+  bindPixSettings();
   bindWhatsappSettings();
   document.querySelectorAll("[data-mais-goto]").forEach(b=>b.onclick=()=>{currentTab=b.dataset.maisGoto;render();window.scrollTo(0,0);});
 }
@@ -7203,6 +7485,67 @@ function moverExercicio(st, cardDay, fromIdx, toIdx){
   syncSoon(st, item.name+" agora é o "+(toIdx+1)+"º exercício ✓");
   return true;
 }
+/* Reordenar os cartões de treino arrastando (atualizar=41): a ordem
+   persiste (position no banco) e o selecionado continua selecionado.
+   Os dias de cada cartão já saem em ordem seg→dom (WEEKDAYS.filter). */
+function moverTreinoOrdem(st, fromIdx, toIdx){
+  if(fromIdx===toIdx || fromIdx<0 || toIdx<0 || fromIdx>=st.days.length || toIdx>=st.days.length) return false;
+  const selecionado=st.days[selectedDayIdx] ? st.days[selectedDayIdx].id : null;
+  const item=st.days.splice(fromIdx,1)[0];
+  st.days.splice(toIdx,0,item);
+  const novoIdx=st.days.findIndex(d=>d.id===selecionado);
+  if(novoIdx>=0) selectedDayIdx=novoIdx;
+  save(); render();
+  syncSoon(st, item.name+" agora é o "+(toIdx+1)+"º treino ✓");
+  return true;
+}
+let chipDragSuppressClick=false;
+function bindDayChipDrag(st){
+  if(!isTrainer() || st.days.length<2) return;
+  document.querySelectorAll("[data-day-chip]").forEach(chip=>{
+    chip.addEventListener("keydown",ev=>{
+      const from=+chip.dataset.dayChip;
+      if(ev.key==="ArrowLeft" && from>0){ ev.preventDefault(); moverTreinoOrdem(st,from,from-1); }
+      if(ev.key==="ArrowRight" && from<st.days.length-1){ ev.preventDefault(); moverTreinoOrdem(st,from,from+1); }
+    });
+    chip.addEventListener("pointerdown",ev=>{
+      if(ev.button!==undefined && ev.button!==0) return;
+      const from=+chip.dataset.dayChip;
+      const startX=ev.clientX, startY=ev.clientY;
+      let dragging=false, target=from;
+      const wraps=[...document.querySelectorAll(".day-chip-wrap")];
+      const clear=()=>wraps.forEach(w=>w.classList.remove("drop-target","drag-source"));
+      const onMove=e=>{
+        if(!dragging && Math.hypot(e.clientX-startX,e.clientY-startY)<10) return;
+        if(!dragging){
+          dragging=true; chipDragSuppressClick=true;
+          document.body.classList.add("dragging");
+          const wrap=chip.closest(".day-chip-wrap"); if(wrap) wrap.classList.add("drag-source");
+        }
+        if(e.cancelable) e.preventDefault();
+        const el=document.elementFromPoint(e.clientX,e.clientY);
+        const w=el&&el.closest?el.closest(".day-chip-wrap"):null;
+        const idx=w?[...wraps].indexOf(w):-1;
+        target=idx>=0?idx:from;
+        wraps.forEach((ww,i)=>ww.classList.toggle("drop-target",i===target&&target!==from));
+      };
+      const cleanup=()=>{
+        document.removeEventListener("pointermove",onMove);
+        document.removeEventListener("pointerup",onUp);
+        document.removeEventListener("pointercancel",onUp);
+        document.body.classList.remove("dragging"); clear();
+      };
+      const onUp=()=>{
+        const wasDragging=dragging, to=target;
+        cleanup();
+        if(wasDragging){ setTimeout(()=>{ chipDragSuppressClick=false; },50); moverTreinoOrdem(st,from,to); }
+      };
+      document.addEventListener("pointermove",onMove,{passive:false});
+      document.addEventListener("pointerup",onUp);
+      document.addEventListener("pointercancel",onUp);
+    });
+  });
+}
 /* Arrastar com o dedo/mouse (pointer events): fantasma segue o ponteiro,
    alvo destacado, rolagem automática perto das bordas. */
 function startPointerDrag(ev, ghostText, onHover, onDrop){
@@ -7771,7 +8114,7 @@ function viewTreino(){
   if(!isTrainer()) normalizeStudentWeek(st);
   if(!isTrainer() && isBlocked(st)){
     const s=billingStatus(st);
-    return `<div class="card blocked-card"><h2>⏸️ Treino pausado</h2>
+    return feedbackCardHtml(st)+`<div class="card blocked-card"><h2>⏸️ Treino pausado</h2>
       <p>Seu plano está <strong>${esc(s.label)}</strong>${st.dueDate?" ("+dataBR2(st.dueDate)+")":""}.
       Renove para liberar seu treino na hora.</p>
       ${payLinkFor(st)?`<a class="btn primary big pay-btn" href="${esc(payLinkFor(st))}" target="_blank" rel="noopener">Pagar agora (Pix/cartão)</a>`:""}
@@ -7787,7 +8130,7 @@ function viewTreino(){
   const day=st.days[selectedDayIdx];
   const dow=(new Date().getDay()+6)%7;
   if(execState && day && execState.dayId===day.id && day.exercises.length) return viewExecucao(st,day);
-  return studentPicker()+`
+  return studentPicker()+(!isTrainer()?feedbackCardHtml(st):"")+`
   <div class="card plan-head">
     <h2>${esc(st.name)}</h2>
     ${divisionBadge(st)}
@@ -7808,7 +8151,7 @@ function viewTreino(){
       </div>
     </details>`:""}
     ${profileShortcuts(st,"treino")}
-    ${st.days.length && (!isTrainer()||planViewMode==="dia")?`<div class="day-chips" role="tablist" aria-label="Treinos separados por dia">${st.days.map((d,i)=>`<span class="day-chip-wrap"><button class="btn day-chip ${i===selectedDayIdx?"active":""}" data-day-chip="${i}" role="tab" aria-selected="${i===selectedDayIdx}"><strong>${esc(d.name)}</strong>${st.week.some(e=>dayForWeekEntry(st,e)===d)?`<small>${WEEKDAYS.filter((w,wi)=>dayForWeekEntry(st,st.week[wi])===d).join(", ")}</small>`:""}</button>${dayMenuButton(d,i)}</span>`).join("")}</div>${isTrainer()?`<button class="btn big-action add-day-btn" data-add-day>➕ Adicionar treino</button>`:""}`
+    ${st.days.length && (!isTrainer()||planViewMode==="dia")?`<div class="day-chips ${isTrainer()?"is-trainer":""}" role="tablist" aria-label="Treinos separados por dia">${st.days.map((d,i)=>`<span class="day-chip-wrap"><button class="btn day-chip ${i===selectedDayIdx?"active":""}" data-day-chip="${i}" role="tab" aria-selected="${i===selectedDayIdx}"><strong>${esc(d.name)}</strong>${st.week.some(e=>dayForWeekEntry(st,e)===d)?`<small>${WEEKDAYS.filter((w,wi)=>dayForWeekEntry(st,st.week[wi])===d).join(", ")}</small>`:""}</button>${dayMenuButton(d,i)}</span>`).join("")}</div>${isTrainer()&&st.days.length>1?`<p class="muted week-hint">Arraste um treino para mudar a ordem.</p>`:""}${isTrainer()?`<button class="btn big-action add-day-btn" data-add-day>➕ Adicionar treino</button>`:""}`
     :st.days.length?(isTrainer()?`<button class="btn big-action add-day-btn" data-add-day>➕ Adicionar treino</button>`:""):`<div class="empty-plan"><h3>Sem planejamento ainda</h3>
       ${isTrainer()?`<button class="btn primary big-action" id="emptyDivision">📋 Escolher divisão pronta</button>
       <button class="btn big-action" data-add-day>➕ Criar primeiro dia</button>`:""}</div>`}
@@ -8522,7 +8865,8 @@ function bindTreino(){
   const irDivisoes=()=>{currentTab="divisoes";render();window.scrollTo(0,0);};
   const editDivision=$("#editDivision"); if(editDivision) editDivision.onclick=irDivisoes;
   const emptyDivision=$("#emptyDivision"); if(emptyDivision) emptyDivision.onclick=irDivisoes;
-  document.querySelectorAll("[data-day-chip]").forEach(b=>b.onclick=()=>{selectedDayIdx=+b.dataset.dayChip;render();const c=$("#dayCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"}));});
+  document.querySelectorAll("[data-day-chip]").forEach(b=>b.onclick=()=>{ if(chipDragSuppressClick) return; selectedDayIdx=+b.dataset.dayChip;render();const c=$("#dayCard"); if(c) (c.scrollIntoView&&c.scrollIntoView({behavior:"smooth",block:"start"}));});
+  bindDayChipDrag(st); bindCobrarWhats(); bindFeedback(st);
   /* ⋮ de cada treino/dia: lista de dias, topo do dia e Planejamento completo */
   document.querySelectorAll("[data-day-menu-idx]").forEach(b=>b.onclick=ev=>{
     ev.stopPropagation();
